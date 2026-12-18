@@ -19,9 +19,9 @@ Camera/scene → Data Minimizer → Memory Store → (clarifying question) → R
 
 ```bash
 cd memento
-python -m venv venv && source venv/bin/activate      # Windows: venv\Scripts\activate
+python -m venv venv && source venv/bin/activate      # Windows: just double-click setup_windows.bat then start_agents.bat
 pip install -r requirements.txt
-cp .env.example .env        # then edit .env: change all 5 seeds to your own long random phrases
+python setup_env.py      # creates .env with random agent seeds
 python demo_local.py        # 1) offline check: whole demo in one process, no network
 python print_addresses.py   # 2) your 5 agent addresses (needed for submission + marketplace)
 python run_all.py           # 3) start all 5 agents (keep this terminal open + laptop awake)
