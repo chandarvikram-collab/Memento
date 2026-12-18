@@ -42,6 +42,11 @@ Camera/scene → Data Minimizer → Router → Memory Store → (clarifying ques
 All 5 are connected to Agentverse via **mailbox** (account jasimarshad@gmail.com), show Active + ASI Available,
 and have README/description/starter prompts filled in. Live test of the full chain passed in Agentverse chat.
 
+## First thing in a new session on the laptop
+The laptop copy was set up by copying files, so its git history is behind GitHub. Sync it with:
+`git fetch origin && git reset --hard origin/main` (safe: `.env` and `venv/` are untracked/ignored and are kept).
+After that, normal `git pull` / `git push` work.
+
 ## Running (Windows laptop: C:\Users\jasid\Documents\Memento)
 - `start_agents.bat` — starts all 5 (venv, UTF-8 console). Must stay running for the live agents to respond.
 - `setup_windows.bat` — one-time venv + deps + `.env` with random seeds (only creates `.env` if missing).
