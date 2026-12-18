@@ -33,9 +33,9 @@ Camera/scene → Data Minimizer → Router → Memory Store → (clarifying ques
 ## Agents (addresses are public; seeds are secret)
 | Agent | Port | Address | Marketplace price |
 |---|---|---|---|
-| conversation_router | 8001 | agent1qflna768j73vlkqmenva62n9297q5a2npwe345erjvqggx5zccwfzmhznwp | free |
-| memory_store | 8002 | agent1qf27njpy06ug2t204404a27wkdz4ltwdtht0qfqnar555axygwrz6a2pu8h | 5 |
-| agentic_search | 8003 | agent1qffgpa269s9z23xctl9hu5f8lxhrkv63agjpwv4tkq3wxs7cvpd5cflx2dq | 5 |
+| conversation_router | 8001 | agent1qflna768j73vlkqmenva62n9297q5a2npwe345erjvqggx5zccwfzmhznwp | 5 |
+| memory_store | 8002 | agent1qf27njpy06ug2t204404a27wkdz4ltwdtht0qfqnar555axygwrz6a2pu8h | 15 |
+| agentic_search | 8003 | agent1qffgpa269s9z23xctl9hu5f8lxhrkv63agjpwv4tkq3wxs7cvpd5cflx2dq | 10 |
 | access_guard | 8004 | agent1qwk5r39whx7cyk4fnalzqclk5l42jphnaf0xer50fhuwmxw0pxskxa72whd | 5 |
 | data_minimizer | 8005 | agent1qg0gh2vj43xagsc2ay7eaelt26hmrs5dz3rmu2er9p9jyw2u0apekmw0y4g | 5 |
 
