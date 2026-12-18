@@ -75,9 +75,19 @@ start_demo.bat       # 2) the page server on port 3000; opens the browser   (or:
   denying a friend.
 - **Behind the scenes:** shows the agent path lighting up in order, Agentic Search's reasoning steps, and the Data
   Minimizer's privacy report (raw size → stored size, raw image deleted). The "Behind the scenes" button hides it.
-- **📷 Camera:** snaps a webcam frame, shrinks it to ≤512 px JPEG (q 0.6) and sends it to the Data Minimizer as a
-  `data:` URL. Without `LLM_API_KEY` + `VISION_MODEL` in `.env` the minimizer can't see, so the page deletes the
-  photo, shows its privacy report and offers a prefilled text description of the scene instead.
+- **📷 Watch mode:** the camera button starts and stops a live preview, with a red "● Watching" dot and a timer.
+  - Every 3 s the page grabs a frame (≤512 px JPEG, q 0.6). It sends the frame only if the scene changed: the mean
+    pixel difference on a 32×32 grayscale copy must be ≥ 6. Tune this with `/?diff=4`.
+  - Only one frame is in flight at a time. Frames go Router → Data Minimizer, which describes them and lists the
+    watch-list items in view (ID, keys, wallet, phone, pills, glasses).
+  - The Router remembers what was in view. When an item disappears, Memory Store asks "where did you just put your
+    ID?" The question appears as a yellow bubble and is spoken aloud.
+  - Frames get no chat bubbles. A live log in the panel shows totals: frames seen and sent, raw MB → stored KB,
+    images kept: 0.
+  - Watching stops after 3 minutes or when the tab is hidden. "Snap one photo" sends a single frame to the chat.
+  - Vision needs `VISION_API_KEY` (e.g. an OpenAI key) and `VISION_MODEL=gpt-4o-mini` in `.env`, then a restart
+    of the agents and the demo server. Without them, frames still get a privacy report, the panel says
+    "Vision model not configured", and a prefilled text box lets you describe the scene.
 - **Demo script** drawer: one click per demo line, in case the mic fails on stage. **↺ Start fresh** clears
   Memento's memory before a run.
 

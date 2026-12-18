@@ -32,6 +32,14 @@ def minimize(text: str | None = None, image_url: str | None = None, detail: str 
         description = described or description or "image received (no vision model configured)"
     raw_bytes = raw_bytes or len((text or "").encode())
 
+    # A vision model may add "Visible: id card, keys" (what is in view right now) after its sentence.
+    visible = None
+    vm = re.search(r"^\s*\**visible\**\s*:\s*(.*)$", description, re.I | re.M)
+    if vm:
+        visible = [v.strip(" .*").lower() for v in vm.group(1).split(",")]
+        visible = [v for v in visible if v and v not in ("none", "nothing", "n/a")]
+        description = (description[:vm.start()] + description[vm.end():]).strip()
+
     t = description.lower()
     objects = [o for o in OBJECTS if re.search(rf"\b{re.escape(o)}\b", t)]
     objects = [o for o in objects if not any(o != b and o in b for b in objects)]  # keep "id card" over "card"
@@ -56,7 +64,7 @@ def minimize(text: str | None = None, image_url: str | None = None, detail: str 
     clean, n_pii = redact(description)
     faces = len(re.findall(r"\b(face|faces|person|people|man|woman)\b", t))
 
-    if llm and detail != "minimal":
+    if llm and detail != "minimal" and not image_url:  # a vision description is already short and private
         better = llm([{"role": "system", "content":
                        "Compress this scene into one short factual sentence for a memory log. "
                        "No names of strangers, no numbers from documents, no addresses."},
@@ -66,7 +74,7 @@ def minimize(text: str | None = None, image_url: str | None = None, detail: str 
         summary = clean if detail != "minimal" else ", ".join(objects) or "scene"
     summary = summary[:240]
 
-    structured = {"place": place, "people": people, "objects": objects,
+    structured = {"place": place, "people": people, "objects": objects if visible is None else visible,
                   "time": datetime.now().strftime("%H:%M")}
     if detail == "detailed":
         structured["actions"] = re.findall(r"\b(\w+s)\b (?:the |a |an |his |her )?(?:id|wallet|keys|phone|pills|card)", t)

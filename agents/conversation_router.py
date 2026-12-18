@@ -33,8 +33,36 @@ cache = AnswerCache()
 # ---------- Demo web page bridge ----------
 DEMO_USER = "demo-user"   # fixed id for the local web page (not a real agent address)
 DEMO_TIMEOUT = 25
-demo = {"id": None, "replies": [], "question": None, "trace": [], "steps": [], "report": None, "summary": None}
+demo = {"id": None, "replies": [], "question": None, "trace": [], "steps": [], "report": None, "summary": None,
+        "watch": None, "objects": []}
 demo_lock = asyncio.Lock()
+
+# Watch mode (continuous camera): remember which watch-list items were in view in the previous frames, so an
+# item that disappears ("ID went into the pocket") is noticed even if one frame's description doesn't say so.
+watch = {"session": None, "frame": 0, "seen": {}}
+
+
+def item_name(o: str) -> str:
+    o = o.lower().strip()
+    if re.search(r"\b(id|card|badge|license)\b", o):
+        return "ID"
+    return "pills" if "pill" in o else o
+
+
+def watch_track(session: str, objects: list, already: set) -> list:
+    if watch["session"] != session:
+        watch.update(session=session, frame=0, seen={})
+    watch["frame"] += 1
+    visible = {item_name(o) for o in objects}
+    gone = []
+    for item in list(watch["seen"]):
+        if item not in visible:
+            del watch["seen"][item]
+            if item not in already:
+                gone.append({"item": item, "status": "left_view", "location": None})
+    for v in visible:
+        watch["seen"][v] = watch["frame"]
+    return gone
 
 
 def new_job(**kw) -> str:
@@ -88,7 +116,7 @@ async def on_chat(ctx: Context, sender: str, text: str):
     if intent == "scene":
         url = re.search(r"(https?://\S+|data:image/\S+)", msg)
         body = re.sub(r"^\s*(\[scene\]|scene:|\[image\])\s*", "", msg, flags=re.I)
-        rid = new_job(user=sender)
+        rid = new_job(user=sender, watch=demo["watch"] if sender == DEMO_USER else None)
         await send(ctx, MINIMIZER, MinimizeRequest(request_id=rid, text=None if url else body,
                                                    image_url=url.group(1) if url else None), sender,
                    "image → compress + mask" if url else "scene text → compress + mask")
@@ -178,8 +206,16 @@ async def on_minimized(ctx: Context, sender: str, msg: MinimizeResult):
     if job["user"] == DEMO_USER:
         hop("Data Minimizer", msg.report)
         demo["report"], demo["summary"] = msg.report, msg.summary
-    await reply(ctx, job["user"], f"👁 {msg.summary}\n\n🗜 {msg.report}", end=not msg.object_events)
-    for oe in msg.object_events:
+    events = list(msg.object_events)
+    if job.get("watch"):  # live camera frame: no chat reply per frame, just track what's in view
+        events += watch_track(job["watch"], msg.structured.get("objects") or [],
+                              {item_name(e["item"]) for e in events})
+        demo["objects"] = sorted(watch["seen"])
+    else:
+        await reply(ctx, job["user"], f"👁 {msg.summary}\n\n🗜 {msg.report}", end=not events)
+    for oe in events:
+        if job["user"] == DEMO_USER:
+            demo["events_sent"] = True
         rid = new_job(user=job["user"])
         await send(ctx, MEMORY, AddEvent(request_id=rid, event_type="object_event", source="scene",
                                          text=f"{oe['item']}|{oe['status']}|{oe.get('location') or ''}"),
@@ -217,6 +253,7 @@ class ChatIn(Model):
     text: str = ""
     role: str = "user"              # user | caregiver | friend | family | guardian
     image: Optional[str] = None     # data:image/jpeg;base64,... from the camera
+    watch: Optional[str] = None     # watch-mode session id: a live camera frame (no chat reply, track objects)
 
 
 class ChatOut(Model):
@@ -227,6 +264,8 @@ class ChatOut(Model):
     steps: list = []
     report: Optional[str] = None
     summary: Optional[str] = None
+    objects: list = []              # watch mode: watch-list items in view right now
+    vision: bool = False            # Data Minimizer can describe images (VISION_MODEL set)
     ms: int = 0
     timed_out: bool = False
 
@@ -236,7 +275,8 @@ async def rest_chat(ctx: Context, req: ChatIn) -> ChatOut:
     async with demo_lock:  # one demo request at a time keeps the collected trace clean
         t0 = time.time()
         demo.update(id=str(uuid4()), replies=[], question=None, trace=[{"agent": "Router", "detail": ""}],
-                    steps=[], report=None, summary=None)
+                    steps=[], report=None, summary=None, watch=req.watch if req.image else None, objects=[],
+                    events_sent=False)
         text = req.text.strip()
         if req.image:
             text = f"[scene] {req.image}"
@@ -254,7 +294,7 @@ async def rest_chat(ctx: Context, req: ChatIn) -> ChatOut:
                     timed_out = True
                     break
                 await asyncio.sleep(0.1)
-            if is_scene and not timed_out and not demo["question"]:
+            if is_scene and not timed_out and not demo["question"] and demo.get("events_sent"):
                 await asyncio.sleep(1.0)  # a clarifying question may still be on its way
         except Exception as e:  # never break the page
             ctx.logger.exception(f"[demo] {e}")
@@ -264,6 +304,7 @@ async def rest_chat(ctx: Context, req: ChatIn) -> ChatOut:
             "Still thinking… the other agents are slow right now." if timed_out else "")
         res = ChatOut(reply=out, question=demo["question"], pending_question=clarify.get(DEMO_USER),
                       trace=demo["trace"], steps=demo["steps"], report=demo["report"], summary=demo["summary"],
+                      objects=demo["objects"], vision=config.vision_ready(),
                       ms=int((time.time() - t0) * 1000), timed_out=timed_out)
         for rid in [r for r, j in jobs.items() if j.get("demo") == demo["id"]]:
             jobs[rid]["demo"] = None  # late replies to a timed-out request are dropped quietly
@@ -279,6 +320,7 @@ class ResetOut(Model):
 async def rest_reset(ctx: Context, req: ChatIn) -> ResetOut:
     clarify.pop(DEMO_USER, None)
     cache.clear()
+    watch.update(session=None, frame=0, seen={})
     return ResetOut(ok=True)
 
 

@@ -118,13 +118,30 @@
   .btn { border: 0; background: var(--sage); color: #fff; padding: 9px 18px; border-radius: 999px; font-size: 16px; }
   .btn.ghost { background: #ece7dc; color: var(--ink); }
 
-  /* ---------- camera ---------- */
-  .cam { position: absolute; inset: 0; background: rgba(30,32,30,.92); display: none; flex-direction: column; align-items: center; justify-content: center; gap: 14px; z-index: 4; padding: 20px; }
-  .cam.show { display: flex; }
-  .cam video { width: 100%; max-height: 60%; border-radius: 18px; background: #000; transform: scaleX(-1); }
-  .cam p { color: #e8e4da; font-size: 15px; text-align: center; margin: 0; }
-  .cam .row { display: flex; gap: 10px; }
-  .snap { width: 70px; height: 70px; border-radius: 50%; border: 5px solid #fff; background: #f2f2f2; }
+  /* ---------- watch mode (live camera) ---------- */
+  .watch { display: none; gap: 12px; align-items: center; padding: 10px 14px; border-bottom: 1px solid var(--line); background: #fbf7f0; }
+  .watch.show { display: flex; }
+  .watch video { width: 128px; height: 96px; object-fit: cover; border-radius: 14px; background: #222; transform: scaleX(-1); flex: none; }
+  .watch .info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+  .rec { color: #c43d2b; font-weight: 700; font-size: 15px; display: flex; align-items: center; gap: 6px; }
+  .rec i { width: 10px; height: 10px; border-radius: 50%; background: #e0412b; animation: blink 1.4s infinite; }
+  .rec span { color: var(--muted); font-weight: 400; }
+  .watch .note { font-size: 13px; color: var(--muted); }
+  .watch .row { display: flex; gap: 6px; flex-wrap: wrap; }
+  .watch .row button { font-size: 14px; padding: 5px 12px; }
+  .btn.stop { background: #c94b37; }
+  .icon.watching { background: #fbe2dc; border-color: #d0624f; }
+
+  .wlog { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; max-height: 230px; overflow-y: auto; }
+  .wlog li { font-size: 14px; display: grid; grid-template-columns: 52px 1fr; gap: 8px; padding: 6px 10px; background: #faf8f3; border-radius: 8px; animation: pop .25s ease-out; }
+  .wlog li .t { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .wlog li.alert { background: var(--ask); }
+  .wlog li.skip { color: var(--muted); background: none; }
+  .totals { font-size: 14px; background: #f1ecf7; color: #4c3873; padding: 8px 12px; border-radius: 10px; font-variant-numeric: tabular-nums; }
+  .vwarn { font-size: 14px; background: var(--ask); border: 1px solid var(--ask-line); color: #7a5810; padding: 8px 12px; border-radius: 10px; margin-bottom: 8px; }
+  .vok { font-size: 14px; color: var(--sage-dark); margin-bottom: 8px; }
+  .inview { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; font-size: 14px; color: var(--muted); align-items: center; }
+  .inview b { font-weight: 400; background: var(--sage-soft); color: var(--sage-dark); padding: 2px 10px; border-radius: 999px; }
 
   /* ---------- behind the scenes ---------- */
   #panel { width: 470px; max-width: 100%; display: flex; flex-direction: column; gap: 16px; }
@@ -211,23 +228,25 @@
       <div class="today" id="today"></div>
     </div>
     <div class="rolebar" id="rolebar"></div>
+    <div class="watch" id="watch">
+      <video id="video" autoplay playsinline muted></video>
+      <div class="info">
+        <div class="rec"><i></i>Watching <span id="wtimer">0:00 / 3:00</span></div>
+        <div class="note">Frames are described, then deleted. No images are kept.</div>
+        <div class="row">
+          <button class="btn stop" id="stopWatch">Stop watching</button>
+          <button class="btn ghost" id="snapOne" title="Send one photo to the chat">Snap one photo</button>
+        </div>
+      </div>
+    </div>
     <div id="chat">
       <div class="welcome">Tell me things to remember, or ask me what happened.<br>I'll keep track for you.</div>
     </div>
     <div class="composer">
-      <button class="icon" id="camBtn" title="Show Memento what's happening">📷</button>
+      <button class="icon" id="camBtn" title="Start watching" aria-label="Start watching">📷</button>
       <input id="input" autocomplete="off" placeholder="Type or tap the mic…">
       <button class="icon" id="micBtn" title="Speak">🎤</button>
       <button class="icon send" id="sendBtn" title="Send">➤</button>
-    </div>
-    <div class="cam" id="cam">
-      <video id="video" autoplay playsinline muted></video>
-      <p>Show what's happening, then tap to snap.<br>The picture is shrunk, described, and deleted.</p>
-      <div class="row">
-        <button class="btn ghost" id="camCancel">Cancel</button>
-        <button class="snap" id="snapBtn" title="Snap"></button>
-        <button class="btn ghost" id="camText">Describe instead</button>
-      </div>
     </div>
   </section>
 
@@ -246,6 +265,14 @@
       <div class="meta" id="meta"></div>
     </div>
 
+    <div class="card" id="watchCard" style="display:none">
+      <h3>Watch mode — live log</h3>
+      <div id="visionNote"></div>
+      <div class="totals" id="wtotals">Frames seen 0 · sent 0 · raw 0 KB → stored 0 bytes · images kept: 0 ✓</div>
+      <div class="inview" id="inview"></div>
+      <ul class="wlog" id="wlog"></ul>
+    </div>
+
     <div class="card">
       <h3>Agentic Search — reasoning</h3>
       <ul class="steps" id="steps"><li class="empty" style="background:none;border:0;padding:0">Ask a question to see how Memento searches its memory.</li></ul>
@@ -253,7 +280,7 @@
 
     <div class="card" id="miniCard">
       <h3>Data Minimizer — privacy report</h3>
-      <div id="mini"><div class="empty">Snap a photo (📷) to see raw data shrink to a few bytes.</div></div>
+      <div id="mini"><div class="empty">Start watching (📷) to see camera frames shrink to a few bytes.</div></div>
     </div>
 
     <div class="card">
@@ -339,6 +366,7 @@ function showReply(d, sent) {
     const el = bubble("ask", d.question, {text: "Memento is asking you"});
     const h = document.createElement("span"); h.className = "hint"; h.textContent = "Just type or say your answer — no rush.";
     el.append(h);
+    speak(d.question);
   }
 }
 
@@ -395,38 +423,144 @@ function setStatus(ok) {
   s.lastChild.textContent = ok ? "connected to 5 live agents" : "can't reach the agents";
 }
 
-/* ---------- camera ---------- */
-let stream = null;
-$("#camBtn").onclick = async () => {
-  $("#cam").classList.add("show");
-  try {
-    stream = await navigator.mediaDevices.getUserMedia({video: {width: {ideal: 1280}}, audio: false});
-    $("#video").srcObject = stream;
-  } catch (e) {
-    closeCam();
-    showFallback({reason: "camera not available"});
-  }
-};
-function closeCam() {
-  $("#cam").classList.remove("show");
-  if (stream) stream.getTracks().forEach(t => t.stop());
-  stream = null;
-}
-$("#camCancel").onclick = closeCam;
-$("#camText").onclick = () => { closeCam(); showFallback({}); };
-$("#snapBtn").onclick = () => {
+/* ---------- watch mode: continuous camera ---------- */
+const WATCH = {every: 3000, maxMs: 3 * 60 * 1000, diff: 6};  // diff = mean abs change (0-255) on 32x32 gray
+const qDiff = parseFloat(new URLSearchParams(location.search).get("diff"));  // tune on stage: /?diff=4
+if (qDiff >= 0) WATCH.diff = qDiff;
+let stream = null, w = null;  // w = current watch session
+
+function bytesOf(dataUrl) { return Math.round((dataUrl.length - dataUrl.indexOf(",") - 1) * 3 / 4); }
+function fmtBytes(n) { return n >= 1e6 ? (n / 1e6).toFixed(1) + " MB" : n >= 1000 ? (n / 1000).toFixed(1) + " KB" : n + " bytes"; }
+function parseBytes(s) { const m = (s || "").match(/([\d.]+) (MB|KB|bytes)/); return m ? +m[1] * {MB: 1e6, KB: 1000, bytes: 1}[m[2]] : 0; }
+function storedOf(report) { const m = (report || "").match(/([\d.]+ (?:MB|KB|bytes)) stored/); return m ? parseBytes(m[1]) : 0; }
+
+function grabFrame() {  // -> {url, gray} or null; the canvas is thrown away right after
   const v = $("#video");
-  if (!v.videoWidth) return;
+  if (!v.videoWidth) return null;
   const scale = Math.min(1, 512 / Math.max(v.videoWidth, v.videoHeight));
   const c = document.createElement("canvas");
   c.width = Math.round(v.videoWidth * scale); c.height = Math.round(v.videoHeight * scale);
-  const g = c.getContext("2d");
-  g.translate(c.width, 0); g.scale(-1, 1);  // keep the mirror view the user saw
-  g.drawImage(v, 0, 0, c.width, c.height);
-  const url = c.toDataURL("image/jpeg", 0.6);
-  closeCam();
-  send("[photo]", {imageUrl: url});
-};
+  c.getContext("2d").drawImage(v, 0, 0, c.width, c.height);
+  const s = document.createElement("canvas"); s.width = s.height = 32;
+  const g = s.getContext("2d", {willReadFrequently: true}); g.drawImage(c, 0, 0, 32, 32);
+  const px = g.getImageData(0, 0, 32, 32).data, gray = new Uint8Array(1024);
+  for (let i = 0; i < 1024; i++) gray[i] = (px[i * 4] * 299 + px[i * 4 + 1] * 587 + px[i * 4 + 2] * 114) / 1000;
+  return {url: c.toDataURL("image/jpeg", 0.6), gray};
+}
+function meanDiff(a, b) { let s = 0; for (let i = 0; i < a.length; i++) s += Math.abs(a[i] - b[i]); return s / a.length; }
+
+async function startWatching() {
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({video: {width: {ideal: 1280}}, audio: false});
+  } catch (e) {
+    showFallback({reason: "camera not available"});
+    return;
+  }
+  $("#video").srcObject = stream;
+  w = {id: (crypto.randomUUID ? crypto.randomUUID() : String(Date.now())), t0: Date.now(), seen: 0, sent: 0,
+       raw: 0, stored: 0, last: null, pending: false};
+  $("#watch").classList.add("show");
+  const b = $("#camBtn"); b.classList.add("watching"); b.textContent = "⏹"; b.title = b.ariaLabel = "Stop watching";
+  $("#watchCard").style.display = ""; $("#wlog").innerHTML = ""; $("#inview").innerHTML = "";
+  updateTotals();
+  setVisionNote();
+  wlog("started watching", "skip");
+  if (!cfg.vision) showFallback({reason: "vision model not configured"});
+  w.timer = setInterval(watchTick, WATCH.every);
+  w.clock = setInterval(updateClock, 1000); updateClock();
+  setTimeout(watchTick, 600);
+}
+
+function stopWatching(why) {
+  if (!w) return;
+  clearInterval(w.timer); clearInterval(w.clock);
+  if (stream) stream.getTracks().forEach(t => t.stop());
+  stream = null; $("#video").srcObject = null;
+  $("#watch").classList.remove("show");
+  const b = $("#camBtn"); b.classList.remove("watching"); b.textContent = "📷"; b.title = b.ariaLabel = "Start watching";
+  wlog("stopped watching" + (why ? ` (${why})` : ""), "skip");
+  w = null;
+}
+
+function updateClock() {
+  if (!w) return;
+  const s = Math.floor((Date.now() - w.t0) / 1000), mm = x => Math.floor(x / 60) + ":" + String(x % 60).padStart(2, "0");
+  $("#wtimer").textContent = mm(s) + " / " + mm(WATCH.maxMs / 1000);
+  if (Date.now() - w.t0 >= WATCH.maxMs) stopWatching("3-minute limit");
+}
+
+function updateTotals() {
+  if (!w) return;
+  $("#wtotals").textContent = `Frames seen ${w.seen} · sent ${w.sent} · raw ${fmtBytes(w.raw)} → stored ${fmtBytes(w.stored)} · images kept: 0 ✓`
+    + (w.change != null ? `  ·  last change Δ${w.change.toFixed(1)} (sends at ≥${WATCH.diff})` : "");
+}
+
+function setVisionNote() {
+  $("#visionNote").innerHTML = cfg.vision
+    ? `<div class="vok">👁 Vision on (${cfg.vision_model || "vision model"}): the Data Minimizer describes each frame.</div>`
+    : `<div class="vwarn"><b>Vision model not configured — describing frames is off.</b><br>Frames still go through the Data Minimizer (privacy report). Use the text box in the chat to describe the scene.</div>`;
+}
+
+function wlog(text, cls = "") {
+  const li = document.createElement("li"); li.className = cls;
+  const t = document.createElement("span"); t.className = "t";
+  t.textContent = new Date().toLocaleTimeString("en-US", {hour: "numeric", minute: "2-digit", second: "2-digit"}).replace(/ [AP]M$/, "");
+  const d = document.createElement("span"); d.textContent = text;
+  li.append(t, d);
+  const ul = $("#wlog"); ul.prepend(li);
+  while (ul.children.length > 30) ul.lastChild.remove();
+}
+
+async function watchTick() {
+  if (!w || document.hidden) return;
+  const f = grabFrame();
+  if (!f) return;
+  w.seen++; w.raw += bytesOf(f.url);
+  w.change = w.last ? meanDiff(f.gray, w.last) : null;
+  const change = w.last ? meanDiff(f.gray, w.last) : 255;
+  updateTotals();
+  if (w.pending || change < WATCH.diff) return;  // one frame at a time, and only when the scene changed
+  const session = w;
+  session.pending = true; session.last = f.gray; session.sent++;
+  let d;
+  try { d = await post("/api/scene", {image: f.url, watch: session.id}); }
+  catch (e) { d = null; setStatus(false); }
+  session.pending = false;
+  if (w !== session) return;  // stopped meanwhile
+  if (!d || d.error || d.fallback && d.reason && /too big/.test(d.reason)) { wlog("frame not delivered" + (d && d.reason ? `: ${d.reason}` : ""), "skip"); return; }
+  w.stored += storedOf(d.report);
+  updateTotals();
+  const desc = d.vision && d.summary && !/no vision model/.test(d.summary) ? d.summary : "scene changed (not described: vision off)";
+  wlog(`${desc}  · Δ${Math.round(change)}`, d.question ? "alert" : "");
+  $("#inview").innerHTML = "";
+  if (d.vision) {
+    const l = document.createElement("span"); l.textContent = "In view:"; $("#inview").append(l);
+    (d.objects && d.objects.length ? d.objects : ["nothing on the watch list"]).forEach(o => {
+      const b = document.createElement("b"); b.textContent = o; $("#inview").append(b);
+    });
+  }
+  if (d.report) showMini(d);
+  if (d.question) {
+    if (!busy) await playTrace(d);
+    markAsksAnswered();
+    showReply({question: d.question});
+  }
+}
+
+$("#camBtn").onclick = () => (w ? stopWatching() : startWatching());
+$("#stopWatch").onclick = () => stopWatching();
+$("#snapOne").onclick = () => { const f = grabFrame(); if (f) send("[photo]", {imageUrl: f.url}); };
+document.addEventListener("visibilitychange", () => { if (document.hidden) stopWatching("tab hidden"); });
+
+function speak(text) {
+  try {
+    if (!window.speechSynthesis) return;
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = "en-US"; u.rate = 0.92; u.pitch = 1;
+    speechSynthesis.speak(u);
+  } catch (e) {}
+}
 
 function showFallback(d) {
   const box = document.createElement("div");
@@ -565,7 +699,7 @@ $("#resetBtn").onclick = async () => {
   $("#path").innerHTML = '<li class="empty" style="display:block">Send a message to see the agents work.</li>';
   $("#meta").textContent = "";
   $("#steps").innerHTML = '<li class="empty" style="background:none;border:0;padding:0">Ask a question to see how Memento searches its memory.</li>';
-  $("#mini").innerHTML = '<div class="empty">Snap a photo (📷) to see raw data shrink to a few bytes.</div>';
+  $("#mini").innerHTML = '<div class="empty">Start watching (📷) to see camera frames shrink to a few bytes.</div>';
   document.querySelectorAll(".pill").forEach(p => p.classList.remove("lit", "now", "wait"));
 };
 $("#sendBtn").onclick = () => send(input.value);

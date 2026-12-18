@@ -29,6 +29,7 @@ class ChatIn(BaseModel):
 class SceneIn(BaseModel):
     image: str | None = None   # data:image/jpeg;base64,...
     text: str | None = None    # fallback scene description
+    watch: str | None = None   # watch-mode session id (live camera frame)
 
 
 async def router(payload: dict) -> JSONResponse:
@@ -50,7 +51,7 @@ def index():
 
 @app.get("/api/config")
 def cfg():
-    return {"vision": bool(config.LLM_API_KEY and config.VISION_MODEL), "fallback_scene": FALLBACK_SCENE,
+    return {"vision": config.vision_ready(), "vision_model": config.VISION_MODEL or None, "fallback_scene": FALLBACK_SCENE,
             "agents": {n: config.address(n) for n in config.AGENTS}}
 
 
@@ -77,8 +78,8 @@ async def scene(req: SceneIn):
         if len(req.image) > MAX_IMAGE:
             return JSONResponse({"fallback": True, "reason": f"image too big ({len(req.image) // 1000} KB)",
                                  "fallback_scene": FALLBACK_SCENE})
-        res = await router({"image": req.image})
-        if not (config.LLM_API_KEY and config.VISION_MODEL):  # the minimizer can't see: let the user describe it
+        res = await router({"image": req.image, "watch": req.watch})
+        if not config.vision_ready() and not req.watch:  # the minimizer can't see: let the user describe it
             import json
             data = json.loads(res.body)
             data.update(fallback=True, reason="no vision model set in .env", fallback_scene=FALLBACK_SCENE)

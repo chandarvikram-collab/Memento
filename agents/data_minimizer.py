@@ -1,6 +1,7 @@
 """Data Minimizer agent: turns raw input (images, audio transcripts, long text) into the smallest
 useful, privacy-safe text, and discards the raw data."""
 import sys, pathlib; sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import asyncio
 import json
 import re
 
@@ -16,19 +17,28 @@ agent = Agent(name="data_minimizer", seed=config.seed("minimizer"), port=config.
 LLM = config.llm if config.LLM_API_KEY else None
 
 
+VISION_PROMPT = ("You are the eyes of a memory aid for someone with short-term memory loss. "
+                 "Describe this camera frame in ONE short factual sentence: what the person is doing and what happens "
+                 "to any ID card, wallet, keys, phone, pills or glasses (e.g. 'puts ID card into back pocket'). "
+                 "No names, never read numbers or text from documents or screens.\n"
+                 "Then on a second line write 'Visible: ' and a comma-separated list of the items from this list that "
+                 "are clearly visible right now: id card, wallet, keys, phone, pills, glasses. Write 'Visible: none' "
+                 "if none are.")
+
+
 def vision(image_url: str):
-    if not (config.LLM_API_KEY and config.VISION_MODEL):
+    if not config.vision_ready():
         return None
     return config.llm([{"role": "user", "content": [
-        {"type": "text", "text": "Describe this scene in one or two factual sentences: place, people (no names), "
-                                 "objects, and what happens to any ID, wallet, keys, phone, pills or glasses "
-                                 "(e.g. 'puts ID card into back pocket'). Never read out numbers from documents."},
-        {"type": "image_url", "image_url": {"url": image_url}}]}], model=config.VISION_MODEL, max_tokens=120)
+        {"type": "text", "text": VISION_PROMPT},
+        {"type": "image_url", "image_url": {"url": image_url, "detail": "low"}}]}],
+        model=config.VISION_MODEL, max_tokens=120, api_key=config.VISION_API_KEY, base_url=config.VISION_BASE_URL)
 
 
 @agent.on_message(MinimizeRequest)
 async def on_minimize(ctx: Context, sender: str, msg: MinimizeRequest):
-    r = minimize(msg.text, msg.image_url, msg.detail, LLM, vision)
+    # the vision call is slow and blocking: run it off the event loop so the agent stays responsive
+    r = await asyncio.to_thread(minimize, msg.text, msg.image_url, msg.detail, LLM, vision)
     ctx.logger.info(f"[minimizer] {r['report']}")
     await ctx.send(sender, MinimizeResult(request_id=msg.request_id, **r))
 
