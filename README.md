@@ -1,5 +1,7 @@
 # Memento — an AI short-term memory
 
+**Agents page with QR codes:** https://claude.ai/artifact/PkUWP2FmoeKb3jaiQox1xP · **Marketplace:** https://hackathons.crewbasecollective.com/marketplace (search "Memento")
+
 Memento helps people with short-term memory loss: it remembers what happened and what people said,
 asks at the right moment when it's about to lose track of something, and answers calmly when the user forgets.
 It's built from **5 general-purpose Fetch.ai uAgents**, each usable on its own from ASI:One.
