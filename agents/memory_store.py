@@ -1,7 +1,7 @@
 """Memory Store agent: trustworthy memory with corrections, confidence and uncertainty resolution."""
 import sys, pathlib; sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 
-from uagents import Agent, Context
+from uagents import Agent, Context, Model
 
 from core.memory import MemoryBook
 from core.router import classify
@@ -10,7 +10,8 @@ from shared.chat import chat_protocol
 from shared.models import (AddEvent, ClarifyRequest, ConfirmEvent, CorrectEvent, EventAck,
                            Snapshot, SnapshotRequest)
 
-agent = Agent(name="memory_store", seed=config.seed("memory"), port=config.port("memory"), mailbox=True)
+agent = Agent(name="memory_store", seed=config.seed("memory"), port=config.port("memory"), mailbox=True,
+              resolve=config.resolver())
 
 
 def load(ctx: Context) -> MemoryBook:
@@ -82,6 +83,27 @@ async def on_chat(ctx: Context, sender: str, text: str):
 
 
 agent.include(chat_protocol(on_chat), publish_manifest=True)
+
+
+# Local-only reset for the demo page ("Start fresh"). uAgents REST endpoints only accept loopback clients
+# by default, so nobody on ASI:One or Agentverse can wipe the memory.
+class ResetIn(Model):
+    confirm: bool = False
+
+
+class ResetOut(Model):
+    ok: bool
+    cleared: int
+
+
+@agent.on_rest_post("/reset", ResetIn, ResetOut)
+async def reset(ctx: Context, req: ResetIn) -> ResetOut:
+    if not req.confirm:
+        return ResetOut(ok=False, cleared=0)
+    n = len(load(ctx).events)
+    save(ctx, MemoryBook())
+    ctx.logger.info(f"[memory] reset by local demo page ({n} events cleared)")
+    return ResetOut(ok=True, cleared=n)
 
 if __name__ == "__main__":
     print("Memory Store address:", agent.address)

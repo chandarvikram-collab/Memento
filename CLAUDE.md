@@ -52,6 +52,8 @@ After that, normal `git pull` / `git push` work.
 - `setup_windows.bat` — one-time venv + deps + `.env` with random seeds (only creates `.env` if missing).
 - `python demo_local.py` — whole demo in one process, no network. **Run this after any logic change.**
 - `python print_addresses.py` — prints addresses from the seeds.
+- `start_demo.bat` — demo web page at http://localhost:3000 (needs the agents running). Router REST `POST :8001/chat`,
+  Memory Store `POST :8002/reset` (localhost only). `LOCAL_FAST=true` (default) = agents talk directly on 127.0.0.1.
 - To apply code changes: stop the agents window (Ctrl+C or close), then double-click `start_agents.bat` again.
 
 ## Hard rules

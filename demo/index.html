@@ -1,0 +1,588 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Memento</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #f4f1ea;
+    --card: #fffdf9;
+    --ink: #2d3436;
+    --muted: #6f7775;
+    --line: #e6e0d4;
+    --sage: #5f8f7b;
+    --sage-dark: #46705f;
+    --sage-soft: #e3efe8;
+    --user: #dfe9f3;
+    --user-ink: #24425e;
+    --ask: #fff3d6;
+    --ask-line: #e8c56f;
+    --deny: #fbe6e2;
+    --deny-ink: #9a3e2e;
+    --shadow: 0 10px 40px rgba(60, 50, 30, .10), 0 2px 8px rgba(60, 50, 30, .06);
+    --c-router: #5f8f7b;
+    --c-search: #6a7fc1;
+    --c-memory: #c08a3e;
+    --c-guard: #b5605a;
+    --c-minimizer: #8a6bb0;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    background: var(--bg);
+    color: var(--ink);
+    font-family: "Atkinson Hyperlegible", "Segoe UI", system-ui, sans-serif;
+    font-size: 18px;
+    line-height: 1.45;
+  }
+  button { font: inherit; cursor: pointer; }
+
+  /* ---------- top bar ---------- */
+  header {
+    display: flex; align-items: center; gap: 16px; flex-wrap: wrap;
+    padding: 14px 28px; border-bottom: 1px solid var(--line); background: rgba(255,253,249,.7);
+    backdrop-filter: blur(6px); position: sticky; top: 0; z-index: 5;
+  }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 22px; letter-spacing: .2px; }
+  .brand .dot { width: 30px; height: 30px; border-radius: 50%; background: radial-gradient(circle at 35% 35%, #9cc5b2, var(--sage-dark)); }
+  .brand small { font-weight: 400; color: var(--muted); font-size: 15px; }
+  .spacer { flex: 1; }
+  .seg { display: inline-flex; background: #ece7dc; border-radius: 999px; padding: 4px; gap: 2px; align-items: center; }
+  .seg span { font-size: 15px; color: var(--muted); padding: 0 8px 0 10px; }
+  .seg button { border: 0; background: transparent; padding: 7px 16px; border-radius: 999px; color: var(--ink); font-size: 16px; }
+  .seg button.on { background: var(--card); box-shadow: 0 1px 4px rgba(0,0,0,.12); font-weight: 700; }
+  .seg button[data-role="caregiver"].on { color: var(--c-memory); }
+  .seg button[data-role="friend"].on { color: var(--c-guard); }
+  .tbtn { border: 1px solid var(--line); background: var(--card); border-radius: 999px; padding: 7px 16px; font-size: 16px; color: var(--ink); }
+  .tbtn.on { background: var(--sage-soft); border-color: #bcd5c8; color: var(--sage-dark); }
+
+  /* ---------- layout ---------- */
+  main { display: flex; justify-content: center; align-items: flex-start; gap: 32px; padding: 28px 24px 40px; }
+  body.hide-panel #panel { display: none; }
+
+  /* ---------- phone ---------- */
+  .phone {
+    width: 420px; max-width: 100%; height: calc(100vh - 130px); min-height: 560px; max-height: 860px;
+    background: var(--card); border-radius: 34px; box-shadow: var(--shadow); border: 1px solid var(--line);
+    display: flex; flex-direction: column; overflow: hidden; position: relative;
+  }
+  .phone-head { padding: 18px 22px 14px; border-bottom: 1px solid var(--line); }
+  .phone-head .who { display: flex; align-items: center; gap: 12px; }
+  .avatar { width: 40px; height: 40px; border-radius: 50%; flex: none; background: radial-gradient(circle at 35% 35%, #a9d0bd, var(--sage-dark)); }
+  .phone-head b { font-size: 20px; }
+  .status { font-size: 14px; color: var(--sage-dark); display: flex; align-items: center; gap: 6px; }
+  .status i { width: 8px; height: 8px; border-radius: 50%; background: #58b37f; display: inline-block; }
+  .status.off { color: var(--deny-ink); } .status.off i { background: #d0624f; }
+  .today { margin-top: 10px; font-size: 15px; color: var(--muted); }
+  .rolebar { display: none; background: #fbf0dc; color: #8a5a17; font-size: 15px; padding: 8px 22px; border-bottom: 1px solid #f0dfbd; }
+  .rolebar.friend { background: var(--deny); color: var(--deny-ink); border-color: #f1cdc5; }
+  .rolebar.show { display: block; }
+
+  #chat { flex: 1; overflow-y: auto; padding: 18px 16px 8px; display: flex; flex-direction: column; gap: 10px; scroll-behavior: smooth; }
+  .msg { max-width: 84%; padding: 12px 16px; border-radius: 20px; white-space: pre-wrap; word-wrap: break-word; animation: pop .25s ease-out; }
+  @keyframes pop { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+  .msg.me { align-self: flex-end; background: var(--user); color: var(--user-ink); border-bottom-right-radius: 6px; }
+  .msg.bot { align-self: flex-start; background: var(--sage-soft); border-bottom-left-radius: 6px; }
+  .msg.deny { background: var(--deny); color: var(--deny-ink); }
+  .msg .tag { display: block; font-size: 13px; font-weight: 700; opacity: .75; margin-bottom: 2px; }
+  .msg.me .tag.caregiver { color: var(--c-memory); } .msg.me .tag.friend { color: var(--c-guard); }
+  .msg img { display: block; max-width: 220px; border-radius: 12px; margin-top: 4px; }
+  .msg .small { display: block; font-size: 14px; color: var(--muted); margin-top: 6px; }
+  .msg.ask { align-self: flex-start; background: var(--ask); border: 2px solid var(--ask-line); border-bottom-left-radius: 6px; }
+  .msg.ask .tag { color: #8a6514; opacity: 1; }
+  .msg.ask .hint { display: block; font-size: 14px; color: #8a6514; margin-top: 6px; }
+  .msg.ask.answered { border-color: transparent; opacity: .85; }
+  .thinking { align-self: flex-start; color: var(--muted); font-size: 16px; padding: 10px 16px; background: #f1eee7; border-radius: 20px; }
+  .thinking b { display: inline-block; animation: blink 1.2s infinite; }
+  .thinking b:nth-child(2) { animation-delay: .2s; } .thinking b:nth-child(3) { animation-delay: .4s; }
+  @keyframes blink { 0%, 80%, 100% { opacity: .2; } 40% { opacity: 1; } }
+  .welcome { color: var(--muted); text-align: center; font-size: 16px; margin: 10px 18px 6px; }
+
+  .fallback { align-self: stretch; background: #fff; border: 1px dashed #cdbf9f; border-radius: 16px; padding: 12px; font-size: 15px; }
+  .fallback p { margin: 0 0 8px; color: var(--muted); }
+  .fallback textarea { width: 100%; min-height: 78px; font: inherit; font-size: 16px; border: 1px solid var(--line); border-radius: 10px; padding: 8px; resize: vertical; }
+  .fallback button { margin-top: 8px; }
+
+  .composer { display: flex; gap: 8px; padding: 12px 14px 16px; border-top: 1px solid var(--line); align-items: center; }
+  #input { flex: 1; min-width: 0; font: inherit; font-size: 18px; padding: 12px 16px; border-radius: 999px; border: 1px solid var(--line); background: #faf8f3; outline: none; }
+  #input:focus { border-color: #a9c9b9; background: #fff; }
+  .icon { width: 46px; height: 46px; border-radius: 50%; border: 1px solid var(--line); background: #faf8f3; font-size: 20px; flex: none; display: grid; place-items: center; }
+  .icon:disabled { opacity: .4; cursor: not-allowed; }
+  .icon.send { background: var(--sage); border-color: var(--sage); color: #fff; }
+  .icon.listening { background: #f6d9d3; border-color: #d0624f; animation: pulse 1.2s infinite; }
+  @keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(208,98,79,.45); } 100% { box-shadow: 0 0 0 14px rgba(208,98,79,0); } }
+
+  .btn { border: 0; background: var(--sage); color: #fff; padding: 9px 18px; border-radius: 999px; font-size: 16px; }
+  .btn.ghost { background: #ece7dc; color: var(--ink); }
+
+  /* ---------- camera ---------- */
+  .cam { position: absolute; inset: 0; background: rgba(30,32,30,.92); display: none; flex-direction: column; align-items: center; justify-content: center; gap: 14px; z-index: 4; padding: 20px; }
+  .cam.show { display: flex; }
+  .cam video { width: 100%; max-height: 60%; border-radius: 18px; background: #000; transform: scaleX(-1); }
+  .cam p { color: #e8e4da; font-size: 15px; text-align: center; margin: 0; }
+  .cam .row { display: flex; gap: 10px; }
+  .snap { width: 70px; height: 70px; border-radius: 50%; border: 5px solid #fff; background: #f2f2f2; }
+
+  /* ---------- behind the scenes ---------- */
+  #panel { width: 470px; max-width: 100%; display: flex; flex-direction: column; gap: 16px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 20px; padding: 18px 20px; box-shadow: 0 2px 10px rgba(60,50,30,.05); }
+  .card h2 { font-size: 18px; margin: 0 0 4px; }
+  .card h3 { font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 0 0 10px; }
+  .sub { color: var(--muted); font-size: 15px; margin: 0 0 14px; }
+  .pills { display: flex; flex-wrap: wrap; gap: 8px; }
+  .pill { --c: var(--muted); display: inline-flex; align-items: center; gap: 7px; padding: 7px 13px; border-radius: 999px; font-size: 15px;
+          border: 1.5px solid #e3ddd0; color: #9a9f9d; background: #faf8f3; transition: all .25s; }
+  .pill i { width: 9px; height: 9px; border-radius: 50%; background: #d6d0c3; transition: all .25s; }
+  .pill.lit { color: var(--c); border-color: var(--c); background: color-mix(in srgb, var(--c) 10%, white); }
+  .pill.lit i { background: var(--c); }
+  .pill.now { transform: scale(1.07); box-shadow: 0 0 0 5px color-mix(in srgb, var(--c) 18%, transparent); }
+  .pill.wait i { animation: blink 1s infinite; background: var(--c); }
+  .p-router { --c: var(--c-router); } .p-search { --c: var(--c-search); } .p-memory { --c: var(--c-memory); }
+  .p-guard { --c: var(--c-guard); } .p-minimizer { --c: var(--c-minimizer); }
+
+  ol.path { list-style: none; margin: 14px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+  ol.path li { display: grid; grid-template-columns: 26px 1fr; gap: 8px; font-size: 15px; animation: pop .25s ease-out; }
+  ol.path li .n { width: 22px; height: 22px; border-radius: 50%; background: var(--c); color: #fff; font-size: 12px; display: grid; place-items: center; margin-top: 1px; }
+  ol.path li b { color: var(--c); }
+  ol.path li span.d { color: var(--muted); }
+  .meta { margin-top: 12px; font-size: 14px; color: var(--muted); }
+  .empty { color: var(--muted); font-size: 15px; font-style: italic; }
+
+  ul.steps { margin: 0; padding-left: 0; list-style: none; display: flex; flex-direction: column; gap: 8px; }
+  ul.steps li { font-size: 15px; padding: 8px 12px; background: #f3f4fa; border-left: 3px solid var(--c-search); border-radius: 8px; animation: pop .25s ease-out; }
+
+  .mini { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 10px; text-align: center; margin: 4px 0 12px; }
+  .mini .num { font-size: 26px; font-weight: 700; }
+  .mini .raw .num { color: #9a9f9d; text-decoration: line-through; text-decoration-thickness: 2px; }
+  .mini .kept .num { color: var(--c-minimizer); }
+  .mini .lbl { font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+  .mini .arrow { font-size: 24px; color: var(--c-minimizer); }
+  .checks { display: flex; flex-wrap: wrap; gap: 6px; }
+  .checks span { font-size: 14px; background: #f1ecf7; color: #5d4585; padding: 4px 10px; border-radius: 999px; }
+  .mini-sum { font-size: 15px; margin-top: 10px; padding: 8px 12px; background: #faf8f3; border-radius: 10px; }
+  #miniCard.flash { animation: flash 1.4s ease-out; }
+  @keyframes flash { 0% { box-shadow: 0 0 0 0 rgba(138,107,176,.55); } 100% { box-shadow: 0 0 0 18px rgba(138,107,176,0); } }
+
+  details.agents summary { cursor: pointer; font-size: 15px; color: var(--muted); }
+  details.agents code { font-size: 12px; word-break: break-all; color: var(--muted); }
+  details.agents div { margin-top: 6px; font-size: 14px; }
+
+  /* ---------- demo script drawer ---------- */
+  #drawer { position: fixed; right: 0; top: 0; bottom: 0; width: 360px; max-width: 92vw; background: var(--card); box-shadow: -10px 0 40px rgba(0,0,0,.12);
+            transform: translateX(105%); transition: transform .25s ease; z-index: 10; padding: 20px; overflow-y: auto; }
+  #drawer.open { transform: none; }
+  #drawer h2 { margin: 0 0 4px; font-size: 20px; }
+  #drawer .line { display: block; width: 100%; text-align: left; border: 1px solid var(--line); background: #faf8f3; border-radius: 12px; padding: 10px 12px; margin: 8px 0; font-size: 16px; color: var(--ink); }
+  #drawer .line:hover { border-color: var(--sage); background: var(--sage-soft); }
+  #drawer .line small { display: block; color: var(--muted); font-size: 13px; }
+  #drawer .line.done { opacity: .55; }
+
+  @media (max-width: 960px) {
+    main { flex-direction: column; align-items: center; padding: 16px; }
+    .phone { height: 78vh; }
+    header { padding: 12px 16px; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand"><div class="dot"></div>Memento <small>· your calm short-term memory</small></div>
+  <div class="spacer"></div>
+  <div class="seg" id="roles">
+    <span>Viewing as</span>
+    <button data-role="user" class="on">User</button>
+    <button data-role="caregiver">Caregiver</button>
+    <button data-role="friend">Friend</button>
+  </div>
+  <button class="tbtn on" id="togglePanel">Behind the scenes</button>
+  <button class="tbtn" id="toggleDrawer">Demo script</button>
+</header>
+
+<main>
+  <section class="phone">
+    <div class="phone-head">
+      <div class="who">
+        <div class="avatar"></div>
+        <div><b>Memento</b><div class="status" id="status"><i></i>connected to 5 live agents</div></div>
+      </div>
+      <div class="today" id="today"></div>
+    </div>
+    <div class="rolebar" id="rolebar"></div>
+    <div id="chat">
+      <div class="welcome">Tell me things to remember, or ask me what happened.<br>I'll keep track for you.</div>
+    </div>
+    <div class="composer">
+      <button class="icon" id="camBtn" title="Show Memento what's happening">📷</button>
+      <input id="input" autocomplete="off" placeholder="Type or tap the mic…">
+      <button class="icon" id="micBtn" title="Speak">🎤</button>
+      <button class="icon send" id="sendBtn" title="Send">➤</button>
+    </div>
+    <div class="cam" id="cam">
+      <video id="video" autoplay playsinline muted></video>
+      <p>Show what's happening, then tap to snap.<br>The picture is shrunk, described, and deleted.</p>
+      <div class="row">
+        <button class="btn ghost" id="camCancel">Cancel</button>
+        <button class="snap" id="snapBtn" title="Snap"></button>
+        <button class="btn ghost" id="camText">Describe instead</button>
+      </div>
+    </div>
+  </section>
+
+  <aside id="panel">
+    <div class="card">
+      <h2>Behind the scenes</h2>
+      <p class="sub">Every message travels between 5 Fetch.ai uAgents.</p>
+      <div class="pills" id="pills">
+        <div class="pill p-router" data-a="Router"><i></i>Router</div>
+        <div class="pill p-search" data-a="Agentic Search"><i></i>Agentic Search</div>
+        <div class="pill p-memory" data-a="Memory Store"><i></i>Memory Store</div>
+        <div class="pill p-guard" data-a="Access Guard"><i></i>Access Guard</div>
+        <div class="pill p-minimizer" data-a="Data Minimizer"><i></i>Data Minimizer</div>
+      </div>
+      <ol class="path" id="path"><li class="empty" style="display:block">Send a message to see the agents work.</li></ol>
+      <div class="meta" id="meta"></div>
+    </div>
+
+    <div class="card">
+      <h3>Agentic Search — reasoning</h3>
+      <ul class="steps" id="steps"><li class="empty" style="background:none;border:0;padding:0">Ask a question to see how Memento searches its memory.</li></ul>
+    </div>
+
+    <div class="card" id="miniCard">
+      <h3>Data Minimizer — privacy report</h3>
+      <div id="mini"><div class="empty">Snap a photo (📷) to see raw data shrink to a few bytes.</div></div>
+    </div>
+
+    <div class="card">
+      <details class="agents" id="agentsList"><summary>Live agent addresses (Agentverse)</summary></details>
+    </div>
+  </aside>
+</main>
+
+<aside id="drawer">
+  <h2>Demo script</h2>
+  <p class="sub">One click sends the line, in case the mic fails on stage.</p>
+  <div id="lines"></div>
+  <div style="display:flex;gap:8px;margin-top:10px">
+    <button class="btn ghost" id="closeDrawer">Close</button>
+    <button class="btn ghost" id="resetBtn" title="Clear Memento's memory before a run">↺ Start fresh</button>
+  </div>
+</aside>
+
+<script>
+const $ = s => document.querySelector(s);
+const chat = $("#chat"), input = $("#input");
+const AGENT_CLASS = {"Router": "p-router", "Agentic Search": "p-search", "Memory Store": "p-memory",
+                     "Access Guard": "p-guard", "Data Minimizer": "p-minimizer"};
+const ROLE_LABEL = {user: "User", caregiver: "Caregiver", friend: "Friend", family: "Family", guardian: "Guardian"};
+let role = "user", busy = false, cfg = {fallback_scene: ""};
+
+const SCRIPT = [
+  ["My sister is Aisha", "teach a person"],
+  ["Sam said Aisha is picking me up at 5 at the Market St entrance", "log a conversation"],
+  ["[scene] I'm holding my ID card, then I slip it into my back pocket; ID no longer visible", "scene (camera fallback)"],
+  ["back pocket", "answer Memento's question"],
+  ["Who's picking me up?", "ask twice: same calm words"],
+  ["Who's picking me up?", "…again"],
+  ["Where's my ID?", ""],
+  ["Actually it's 5:30", "correction"],
+  ["What did my sister say?", "multi-step search"],
+  ["I took my pill", ""],
+  ["I took my pill", "twice: double-dose warning"],
+  ["caregiver: summary", "caregiver view"],
+  ["friend: who's picking me up?", "denied by Access Guard"],
+];
+
+/* ---------- clock ---------- */
+function tick() {
+  const d = new Date();
+  $("#today").textContent = "Today is " + d.toLocaleDateString("en-US", {weekday: "long", month: "long", day: "numeric"})
+    + " · " + d.toLocaleTimeString("en-US", {hour: "numeric", minute: "2-digit"});
+}
+tick(); setInterval(tick, 15000);
+
+/* ---------- chat rendering ---------- */
+function bubble(cls, text, tag) {
+  const el = document.createElement("div");
+  el.className = "msg " + cls;
+  if (tag) { const t = document.createElement("span"); t.className = "tag " + (tag.cls || ""); t.textContent = tag.text; el.append(t); }
+  if (text) el.append(document.createTextNode(text));
+  chat.append(el); chat.scrollTop = chat.scrollHeight;
+  return el;
+}
+function thinking() {
+  const el = document.createElement("div");
+  el.className = "thinking";
+  el.innerHTML = "Memento is thinking <b>•</b><b>•</b><b>•</b>";
+  chat.append(el); chat.scrollTop = chat.scrollHeight;
+  return el;
+}
+function markAsksAnswered() { document.querySelectorAll(".msg.ask:not(.answered)").forEach(e => e.classList.add("answered")); }
+
+function showReply(d, sent) {
+  let text = d.reply || "";
+  if (d.report) {  // scene: say what was understood; the numbers live in the side panel
+    text = text.replace(/\n*🗜[^\n]*/g, "").replace(/^👁\s*/, "").trim();
+    let tag = "👁 I noted what happened";
+    if (d.fallback) { tag = "📷 Photo received"; text = "I can't see pictures yet, so I deleted it right away."; }
+    else if (sent && text.toLowerCase() === sent.toLowerCase()) text = "Noted.";
+    const el = bubble("bot", "", {text: tag});
+    el.append(document.createTextNode(text));
+    const s = document.createElement("span"); s.className = "small"; s.textContent = "🗜 " + d.report; el.append(s);
+  } else if (text) {
+    bubble(/isn't shared with you/.test(text) ? "bot deny" : "bot", text);
+  }
+  if (d.question) {
+    const el = bubble("ask", d.question, {text: "Memento is asking you"});
+    const h = document.createElement("span"); h.className = "hint"; h.textContent = "Just type or say your answer — no rush.";
+    el.append(h);
+  }
+}
+
+/* ---------- talking to the agents ---------- */
+function splitRole(text) {
+  const m = text.match(/^\s*(?:as\s+)?(caregiver|guardian|family|friend)\s*[:,-]\s*/i);
+  return m ? [m[1].toLowerCase(), text.slice(m[0].length)] : [role, text];
+}
+
+async function post(url, body) {
+  const r = await fetch(url, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+  const d = await r.json();
+  setStatus(r.ok);
+  return d;
+}
+
+async function send(raw, opts = {}) {
+  raw = (raw || "").trim();
+  if (!raw || busy) return;
+  busy = true; input.value = "";
+  const [r, text] = splitRole(raw);
+  const isScene = /^\s*(\[scene\]|scene:)/i.test(text);
+  markAsksAnswered();
+  if (opts.imageUrl) {
+    const el = bubble("me", "", {text: "📷 Photo"});
+    const img = new Image(); img.src = opts.imageUrl; el.append(img);
+  } else if (isScene) {
+    bubble("me", text.replace(/^\s*(\[scene\]|scene:)\s*/i, ""), {text: "📷 Scene"});
+  } else {
+    bubble("me", text, r !== "user" ? {text: "as " + ROLE_LABEL[r], cls: r} : null);
+  }
+  const th = thinking();
+  startPanel(isScene || opts.imageUrl);
+  let d;
+  try {
+    d = opts.imageUrl ? await post("/api/scene", {image: opts.imageUrl})
+      : isScene ? await post("/api/scene", {text})
+      : await post("/api/chat", {text, role: r});
+  } catch (e) {
+    setStatus(false);
+    d = {reply: "I can't reach the demo server. Is start_demo.bat running?", trace: [], steps: []};
+  }
+  await playTrace(d, opts);
+  th.remove();
+  showReply(d, text.replace(/^\s*(\[scene\]|scene:)\s*/i, ""));
+  if (d.fallback) showFallback(d);
+  busy = false;
+  input.focus();
+}
+
+function setStatus(ok) {
+  const s = $("#status");
+  s.classList.toggle("off", !ok);
+  s.lastChild.textContent = ok ? "connected to 5 live agents" : "can't reach the agents";
+}
+
+/* ---------- camera ---------- */
+let stream = null;
+$("#camBtn").onclick = async () => {
+  $("#cam").classList.add("show");
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({video: {width: {ideal: 1280}}, audio: false});
+    $("#video").srcObject = stream;
+  } catch (e) {
+    closeCam();
+    showFallback({reason: "camera not available"});
+  }
+};
+function closeCam() {
+  $("#cam").classList.remove("show");
+  if (stream) stream.getTracks().forEach(t => t.stop());
+  stream = null;
+}
+$("#camCancel").onclick = closeCam;
+$("#camText").onclick = () => { closeCam(); showFallback({}); };
+$("#snapBtn").onclick = () => {
+  const v = $("#video");
+  if (!v.videoWidth) return;
+  const scale = Math.min(1, 512 / Math.max(v.videoWidth, v.videoHeight));
+  const c = document.createElement("canvas");
+  c.width = Math.round(v.videoWidth * scale); c.height = Math.round(v.videoHeight * scale);
+  const g = c.getContext("2d");
+  g.translate(c.width, 0); g.scale(-1, 1);  // keep the mirror view the user saw
+  g.drawImage(v, 0, 0, c.width, c.height);
+  const url = c.toDataURL("image/jpeg", 0.6);
+  closeCam();
+  send("[photo]", {imageUrl: url});
+};
+
+function showFallback(d) {
+  const box = document.createElement("div");
+  box.className = "fallback";
+  const why = d.reason ? ` (${d.reason})` : "";
+  box.innerHTML = `<p>I can't see pictures on this laptop${why}. Tell me what happened instead:</p><textarea></textarea>`
+    + `<button class="btn">Send to Data Minimizer</button>`;
+  const ta = box.querySelector("textarea");
+  ta.value = (d.fallback_scene || cfg.fallback_scene || "").replace(/^\[scene\]\s*/i, "");
+  box.querySelector("button").onclick = () => { const t = ta.value.trim(); box.remove(); if (t) send("[scene] " + t, {afterPhoto: true}); };
+  chat.append(box); chat.scrollTop = chat.scrollHeight;
+}
+
+/* ---------- mic (Chrome Web Speech API) ---------- */
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+if (!SR) { $("#micBtn").disabled = true; $("#micBtn").title = "Voice input needs Chrome"; }
+let rec = null;
+$("#micBtn").onclick = () => {
+  if (!SR) return;
+  if (rec) { rec.stop(); return; }
+  rec = new SR();
+  rec.lang = "en-US"; rec.interimResults = true; rec.maxAlternatives = 1;
+  let final = "";
+  rec.onresult = e => {
+    let interim = "";
+    for (const r of e.results) (r.isFinal ? (final = r[0].transcript) : (interim += r[0].transcript));
+    input.value = final || interim;
+  };
+  rec.onend = () => {
+    $("#micBtn").classList.remove("listening"); rec = null;
+    const t = (final || input.value).trim();
+    if (t) send(t.charAt(0).toUpperCase() + t.slice(1));
+  };
+  rec.onerror = () => {};
+  $("#micBtn").classList.add("listening");
+  input.value = ""; input.placeholder = "Listening…";
+  rec.start();
+  setTimeout(() => input.placeholder = "Type or tap the mic…", 6000);
+};
+
+/* ---------- behind the scenes panel ---------- */
+const panelOn = () => !document.body.classList.contains("hide-panel");
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+function startPanel(isScene) {
+  document.querySelectorAll(".pill").forEach(p => p.classList.remove("lit", "now", "wait"));
+  document.querySelector(".pill.p-router").classList.add("lit", "now", "wait");
+  $("#path").innerHTML = ""; $("#meta").textContent = "";
+}
+
+let photoMini = false;  // keep a photo's privacy numbers on screen during its text fallback
+async function playTrace(d, opts = {}) {
+  const trace = d.trace || [];
+  const path = $("#path");
+  document.querySelectorAll(".pill").forEach(p => p.classList.remove("lit", "now", "wait"));
+  path.innerHTML = "";
+  const delay = panelOn() ? Math.max(140, Math.min(320, 2200 / Math.max(trace.length, 1))) : 0;
+  for (let i = 0; i < trace.length; i++) {
+    const t = trace[i];
+    document.querySelectorAll(".pill").forEach(p => p.classList.remove("now"));
+    const pill = document.querySelector(`.pill[data-a="${t.agent}"]`);
+    if (pill) pill.classList.add("lit", "now");
+    const li = document.createElement("li");
+    li.className = AGENT_CLASS[t.agent] || "";
+    li.innerHTML = `<span class="n">${i + 1}</span><div><b></b> <span class="d"></span></div>`;
+    li.querySelector("b").textContent = t.agent;
+    li.querySelector(".d").textContent = t.detail ? "— " + t.detail : "";
+    path.append(li);
+    if (delay) await sleep(delay);
+  }
+  document.querySelectorAll(".pill").forEach(p => p.classList.remove("now"));
+  const agents = new Set(trace.map(t => t.agent));
+  $("#meta").textContent = d.ms != null
+    ? `${agents.size} agent${agents.size === 1 ? "" : "s"} · ${Math.max(trace.length - 1, 0)} hops · ${d.ms} ms${d.timed_out ? " · timed out" : ""}`
+    : "";
+  if (d.steps && d.steps.length) {
+    const ul = $("#steps"); ul.innerHTML = "";
+    d.steps.forEach(s => { const li = document.createElement("li"); li.textContent = s; ul.append(li); });
+  }
+  if (d.report && !(photoMini && opts.afterPhoto)) showMini(d);
+  photoMini = !!opts.imageUrl;
+}
+
+function showMini(d) {
+  const m = d.report.match(/([\d.]+ (?:KB|MB|bytes)) raw → ([\d.]+ (?:KB|MB|bytes)) stored(?: \((\d+)x smaller\))?/);
+  const stored = m ? m[2] : (d.report.match(/([\d.]+ (?:KB|MB|bytes)) stored/) || [])[1] || "";
+  const masked = (d.report.match(/(\d+) private detail/) || [])[1] || "0";
+  const isImg = /faces not stored/.test(d.report) || /image/.test(d.summary || "");
+  const box = $("#mini"); box.innerHTML = "";
+  const grid = document.createElement("div"); grid.className = "mini";
+  grid.innerHTML = `<div class="raw"><div class="num"></div><div class="lbl">raw ${isImg ? "photo" : "words"}</div></div>`
+    + `<div class="arrow">→</div><div class="kept"><div class="num"></div><div class="lbl">stored</div></div>`;
+  grid.querySelector(".raw .num").textContent = m ? m[1] : "📝";
+  grid.querySelector(".kept .num").textContent = stored;
+  box.append(grid);
+  const checks = document.createElement("div"); checks.className = "checks";
+  [m && m[3] ? `${m[3]}× smaller` : null, isImg ? "raw image deleted ✓" : "raw text discarded ✓",
+   isImg ? "faces not stored ✓" : null, `${masked} private detail${masked === "1" ? "" : "s"} masked`]
+    .filter(Boolean).forEach(c => { const s = document.createElement("span"); s.textContent = c; checks.append(s); });
+  box.append(checks);
+  if (d.summary && !/no vision model/.test(d.summary)) { const s = document.createElement("div"); s.className = "mini-sum"; s.textContent = "Kept: “" + d.summary + "”"; box.append(s); }
+  const card = $("#miniCard"); card.classList.remove("flash"); void card.offsetWidth; card.classList.add("flash");
+}
+
+/* ---------- controls ---------- */
+document.querySelectorAll("#roles button").forEach(b => b.onclick = () => {
+  role = b.dataset.role;
+  document.querySelectorAll("#roles button").forEach(x => x.classList.toggle("on", x === b));
+  const bar = $("#rolebar");
+  bar.className = "rolebar" + (role === "user" ? "" : " show " + role);
+  bar.textContent = role === "caregiver" ? "Viewing as Caregiver — messages are sent as “caregiver: …”"
+                  : role === "friend" ? "Viewing as Friend — Access Guard limits what a friend can see" : "";
+  input.focus();
+});
+$("#togglePanel").onclick = () => {
+  document.body.classList.toggle("hide-panel");
+  $("#togglePanel").classList.toggle("on", panelOn());
+  try { localStorage.setItem("memento-panel", panelOn() ? "on" : "off"); } catch (e) {}
+};
+try { if (localStorage.getItem("memento-panel") === "off") { document.body.classList.add("hide-panel"); $("#togglePanel").classList.remove("on"); } } catch (e) {}
+$("#toggleDrawer").onclick = () => { $("#drawer").classList.toggle("open"); $("#toggleDrawer").classList.toggle("on"); };
+$("#closeDrawer").onclick = () => { $("#drawer").classList.remove("open"); $("#toggleDrawer").classList.remove("on"); };
+SCRIPT.forEach(([line, note]) => {
+  const b = document.createElement("button"); b.className = "line";
+  b.textContent = line.replace(/^\[scene\]\s*/, "📷 ");
+  if (note) { const s = document.createElement("small"); s.textContent = note; b.append(s); }
+  b.onclick = () => { if (!busy) { b.classList.add("done"); send(line); } };
+  $("#lines").append(b);
+});
+$("#resetBtn").onclick = async () => {
+  if (busy || !confirm("Start fresh? This clears everything Memento remembers.")) return;
+  const r = await fetch("/api/reset", {method: "POST"}).then(r => r.json()).catch(() => ({ok: false}));
+  if (!r.ok) { alert("Couldn't reset. Are the agents running?"); return; }
+  chat.innerHTML = '<div class="welcome">Tell me things to remember, or ask me what happened.<br>I’ll keep track for you.</div>';
+  document.querySelectorAll("#drawer .line").forEach(b => b.classList.remove("done"));
+  $("#path").innerHTML = '<li class="empty" style="display:block">Send a message to see the agents work.</li>';
+  $("#meta").textContent = "";
+  $("#steps").innerHTML = '<li class="empty" style="background:none;border:0;padding:0">Ask a question to see how Memento searches its memory.</li>';
+  $("#mini").innerHTML = '<div class="empty">Snap a photo (📷) to see raw data shrink to a few bytes.</div>';
+  document.querySelectorAll(".pill").forEach(p => p.classList.remove("lit", "now", "wait"));
+};
+$("#sendBtn").onclick = () => send(input.value);
+input.addEventListener("keydown", e => { if (e.key === "Enter") send(input.value); });
+
+fetch("/api/config").then(r => r.json()).then(c => {
+  cfg = c;
+  const list = $("#agentsList");
+  const names = {router: "Conversation Router", memory: "Memory Store", search: "Agentic Search", guard: "Access Guard", minimizer: "Data Minimizer"};
+  Object.entries(c.agents || {}).forEach(([k, a]) => {
+    const div = document.createElement("div");
+    div.innerHTML = `<b></b><br><code></code>`;
+    div.querySelector("b").textContent = names[k] || k; div.querySelector("code").textContent = a;
+    list.append(div);
+  });
+}).catch(() => setStatus(false));
+input.focus();
+</script>
+</body>
+</html>

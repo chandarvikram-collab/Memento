@@ -9,7 +9,8 @@ from shared import config
 from shared.chat import chat_protocol
 from shared.models import AccessCheck, AccessDecision
 
-agent = Agent(name="access_guard", seed=config.seed("guard"), port=config.port("guard"), mailbox=True)
+agent = Agent(name="access_guard", seed=config.seed("guard"), port=config.port("guard"), mailbox=True,
+              resolve=config.resolver())
 
 
 def load(ctx):

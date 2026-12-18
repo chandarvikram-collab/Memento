@@ -11,7 +11,8 @@ from shared import config
 from shared.chat import chat_protocol
 from shared.models import MinimizeRequest, MinimizeResult
 
-agent = Agent(name="data_minimizer", seed=config.seed("minimizer"), port=config.port("minimizer"), mailbox=True)
+agent = Agent(name="data_minimizer", seed=config.seed("minimizer"), port=config.port("minimizer"), mailbox=True,
+              resolve=config.resolver())
 LLM = config.llm if config.LLM_API_KEY else None
 
 

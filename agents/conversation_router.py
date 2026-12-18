@@ -1,10 +1,14 @@
 """Conversation Router agent: the front door. Talk to this one in ASI:One.
-It classifies each message and coordinates Memory Store, Agentic Search, Access Guard and Data Minimizer."""
+It classifies each message and coordinates Memory Store, Agentic Search, Access Guard and Data Minimizer.
+It also exposes POST /chat on its local port (8001) for the demo web page (demo/server.py)."""
 import sys, pathlib; sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import asyncio
 import re
+import time
+from typing import Optional
 from uuid import uuid4
 
-from uagents import Agent, Context
+from uagents import Agent, Context, Model
 
 from core.guard import data_type_of
 from core.memory import MemoryBook
@@ -15,8 +19,10 @@ from shared.models import (AccessCheck, AccessDecision, AddEvent, ClarifyRequest
                            EventAck, MinimizeRequest, MinimizeResult, SearchAnswer, SearchQuery, Snapshot,
                            SnapshotRequest)
 
-agent = Agent(name="conversation_router", seed=config.seed("router"), port=config.port("router"), mailbox=True)
+agent = Agent(name="conversation_router", seed=config.seed("router"), port=config.port("router"), mailbox=True,
+              resolve=config.resolver())
 MEMORY, SEARCH, GUARD, MINIMIZER = (config.address(n) for n in ("memory", "search", "guard", "minimizer"))
+NAMES = {MEMORY: "Memory Store", SEARCH: "Agentic Search", GUARD: "Access Guard", MINIMIZER: "Data Minimizer"}
 LLM = config.llm if config.LLM_API_KEY else None
 
 jobs = {}           # request_id -> {"user": addr, "role": str, "question": str, ...}
@@ -24,11 +30,38 @@ clarify = {}        # user addr -> item waiting for an answer
 last_user = {"addr": None}
 cache = AnswerCache()
 
+# ---------- Demo web page bridge ----------
+DEMO_USER = "demo-user"   # fixed id for the local web page (not a real agent address)
+DEMO_TIMEOUT = 25
+demo = {"id": None, "replies": [], "question": None, "trace": [], "steps": [], "report": None, "summary": None}
+demo_lock = asyncio.Lock()
+
 
 def new_job(**kw) -> str:
     rid = str(uuid4())
+    if kw.get("user") == DEMO_USER:
+        kw["demo"] = demo["id"]
     jobs[rid] = kw
     return rid
+
+
+def hop(agent_name: str, detail: str = ""):
+    if demo["id"]:
+        demo["trace"].append({"agent": agent_name, "detail": detail})
+
+
+async def send(ctx: Context, to: str, msg: Model, user: str = None, detail: str = ""):
+    if user == DEMO_USER:
+        hop(NAMES.get(to, to), detail)
+    await ctx.send(to, msg)
+
+
+async def reply(ctx: Context, user: str, text: str, end: bool = True):
+    if user == DEMO_USER:
+        if demo["id"]:
+            demo["replies"].append(text)
+        return
+    await ctx.send(user, make_reply(text, end=end))
 
 
 async def on_chat(ctx: Context, sender: str, text: str):
@@ -39,12 +72,15 @@ async def on_chat(ctx: Context, sender: str, text: str):
     if role == "user" and sender in clarify:
         item = clarify.pop(sender)
         rid = new_job(user=sender)
-        await ctx.send(MEMORY, ConfirmEvent(request_id=rid, item=item, answer=msg))
+        await send(ctx, MEMORY, ConfirmEvent(request_id=rid, item=item, answer=msg), sender,
+                   f"confirm where the {item} is")
         cache.clear()
         return None
 
     intent = classify(msg, LLM)
-    ctx.logger.info(f"[router] role={role} intent={intent}: {msg}")
+    ctx.logger.info(f"[router] role={role} intent={intent}: {msg[:160]}")
+    if sender == DEMO_USER:
+        demo["trace"][0]["detail"] = f"intent: {intent}, role: {role}"
 
     if intent == "smalltalk":
         return SMALLTALK
@@ -53,21 +89,25 @@ async def on_chat(ctx: Context, sender: str, text: str):
         url = re.search(r"(https?://\S+|data:image/\S+)", msg)
         body = re.sub(r"^\s*(\[scene\]|scene:|\[image\])\s*", "", msg, flags=re.I)
         rid = new_job(user=sender)
-        await ctx.send(MINIMIZER, MinimizeRequest(request_id=rid, text=None if url else body,
-                                                  image_url=url.group(1) if url else None))
+        await send(ctx, MINIMIZER, MinimizeRequest(request_id=rid, text=None if url else body,
+                                                   image_url=url.group(1) if url else None), sender,
+                   "image → compress + mask" if url else "scene text → compress + mask")
         return None
 
     if intent == "question":
         if role == "user" and cache.get(msg):
+            if sender == DEMO_USER:
+                hop("Router", "same question → same calm words (answer cache)")
             return cache.get(msg)  # same question -> same calm words
         rid = new_job(user=sender, role=role, question=msg)
-        await ctx.send(SEARCH, SearchQuery(request_id=rid, question=msg))
+        await send(ctx, SEARCH, SearchQuery(request_id=rid, question=msg), sender, "plan the search")
         return None
 
     if intent == "correction":
         rid = new_job(user=sender)
-        await ctx.send(MEMORY, CorrectEvent(request_id=rid, text=msg,
-                                            source="caregiver" if role == "caregiver" else "user_said"))
+        await send(ctx, MEMORY, CorrectEvent(request_id=rid, text=msg,
+                                             source="caregiver" if role == "caregiver" else "user_said"),
+                   sender, "apply correction, keep history")
         cache.clear()
         return None
 
@@ -75,13 +115,14 @@ async def on_chat(ctx: Context, sender: str, text: str):
         if role not in ("user", "guardian", "caregiver"):
             return "Sorry, that information isn't shared with you."
         rid = new_job(user=sender, role=role, summary=True)
-        await ctx.send(MEMORY, SnapshotRequest(request_id=rid))
+        await send(ctx, MEMORY, SnapshotRequest(request_id=rid), sender, "read today's memories")
         return None
 
     # log
     rid = new_job(user=sender)
-    await ctx.send(MEMORY, AddEvent(request_id=rid, text=msg,
-                                    source="caregiver" if role == "caregiver" else "user_said"))
+    await send(ctx, MEMORY, AddEvent(request_id=rid, text=msg,
+                                     source="caregiver" if role == "caregiver" else "user_said"),
+               sender, "store memory")
     cache.clear()
     return None
 
@@ -90,7 +131,7 @@ async def on_chat(ctx: Context, sender: str, text: str):
 async def on_ack(ctx: Context, sender: str, msg: EventAck):
     job = jobs.pop(msg.request_id, None)
     if job and msg.message:
-        await ctx.send(job["user"], make_reply(msg.message))
+        await reply(ctx, job["user"], msg.message)
 
 
 @agent.on_message(SearchAnswer)
@@ -100,10 +141,15 @@ async def on_answer(ctx: Context, sender: str, msg: SearchAnswer):
         return
     for s in msg.steps:
         ctx.logger.info(f"[search] {s}")
+    if job["user"] == DEMO_USER:
+        hop("Memory Store", "searched by Agentic Search")
+        hop("Agentic Search", f"answer ready, confidence {msg.confidence}")
+        demo["steps"] = list(msg.steps)
     job.update(answer=msg.answer, steps=msg.steps, clarifying=msg.needs_clarification)
     # nothing leaves without the Access Guard's approval (and redaction for outside roles)
-    await ctx.send(GUARD, AccessCheck(request_id=msg.request_id, requester=job["role"],
-                                      data_type=data_type_of(job["question"]), text=msg.answer))
+    await send(ctx, GUARD, AccessCheck(request_id=msg.request_id, requester=job["role"],
+                                       data_type=data_type_of(job["question"]), text=msg.answer),
+               job["user"], f"can '{job['role']}' see this?")
 
 
 @agent.on_message(AccessDecision)
@@ -111,15 +157,17 @@ async def on_decision(ctx: Context, sender: str, msg: AccessDecision):
     job = jobs.pop(msg.request_id, None)
     if not job:
         return
+    if job["user"] == DEMO_USER:
+        hop("Access Guard", ("allowed: " if msg.allowed else "denied: ") + msg.reason)
     if not msg.allowed:
-        await ctx.send(job["user"], make_reply("Sorry, that information isn't shared with you."))
+        await reply(ctx, job["user"], "Sorry, that information isn't shared with you.")
         return
     out = msg.redacted_text or job["answer"]
     if job["role"] == "user" and not job.get("clarifying"):
         cache.put(job["question"], out)
-    if config.SHOW_STEPS and job.get("steps"):
+    if config.SHOW_STEPS and job.get("steps") and job["user"] != DEMO_USER:  # the web page shows steps itself
         out += "\n\n" + "\n".join(f"🔎 {s}" for s in job["steps"])
-    await ctx.send(job["user"], make_reply(out))
+    await reply(ctx, job["user"], out)
 
 
 @agent.on_message(MinimizeResult)
@@ -127,11 +175,15 @@ async def on_minimized(ctx: Context, sender: str, msg: MinimizeResult):
     job = jobs.pop(msg.request_id, None)
     if not job:
         return
-    await ctx.send(job["user"], make_reply(f"👁 {msg.summary}\n\n🗜 {msg.report}", end=not msg.object_events))
+    if job["user"] == DEMO_USER:
+        hop("Data Minimizer", msg.report)
+        demo["report"], demo["summary"] = msg.report, msg.summary
+    await reply(ctx, job["user"], f"👁 {msg.summary}\n\n🗜 {msg.report}", end=not msg.object_events)
     for oe in msg.object_events:
         rid = new_job(user=job["user"])
-        await ctx.send(MEMORY, AddEvent(request_id=rid, event_type="object_event", source="scene",
-                                        text=f"{oe['item']}|{oe['status']}|{oe.get('location') or ''}"))
+        await send(ctx, MEMORY, AddEvent(request_id=rid, event_type="object_event", source="scene",
+                                         text=f"{oe['item']}|{oe['status']}|{oe.get('location') or ''}"),
+                   job["user"], f"track {oe['item']}: {oe['status'].replace('_', ' ')}")
 
 
 @agent.on_message(ClarifyRequest)
@@ -139,6 +191,10 @@ async def on_clarify(ctx: Context, sender: str, msg: ClarifyRequest):
     user = last_user["addr"]
     if user:
         clarify[user] = msg.item
+        if user == DEMO_USER:
+            hop("Memory Store", f"lost track of {msg.item} → ask now")
+            demo["question"] = msg.question
+            return
         await ctx.send(user, make_reply(msg.question, end=False))
 
 
@@ -147,12 +203,84 @@ async def on_snapshot(ctx: Context, sender: str, msg: Snapshot):
     job = jobs.pop(msg.request_id, None)
     if job and job.get("summary"):
         text = MemoryBook({"events": msg.events, "identity": msg.identity}).daily_summary()
-        await ctx.send(GUARD, AccessCheck(request_id=(rid := new_job(user=job["user"], role=job["role"],
-                                                                          question="summary", answer=text)),
-                                          requester=job["role"], data_type="summary", text=text))
+        await send(ctx, GUARD, AccessCheck(request_id=(rid := new_job(user=job["user"], role=job["role"],
+                                                                           question="summary", answer=text)),
+                                           requester=job["role"], data_type="summary", text=text),
+                   job["user"], f"can '{job['role']}' see the summary?")
 
 
 agent.include(chat_protocol(on_chat), publish_manifest=True)
+
+
+# ---------- REST bridge for the demo page: POST http://127.0.0.1:8001/chat (local machine only) ----------
+class ChatIn(Model):
+    text: str = ""
+    role: str = "user"              # user | caregiver | friend | family | guardian
+    image: Optional[str] = None     # data:image/jpeg;base64,... from the camera
+
+
+class ChatOut(Model):
+    reply: str
+    question: Optional[str] = None  # clarifying question Memento asks right now
+    pending_question: Optional[str] = None  # item Memento is still waiting to hear about
+    trace: list = []
+    steps: list = []
+    report: Optional[str] = None
+    summary: Optional[str] = None
+    ms: int = 0
+    timed_out: bool = False
+
+
+@agent.on_rest_post("/chat", ChatIn, ChatOut)
+async def rest_chat(ctx: Context, req: ChatIn) -> ChatOut:
+    async with demo_lock:  # one demo request at a time keeps the collected trace clean
+        t0 = time.time()
+        demo.update(id=str(uuid4()), replies=[], question=None, trace=[{"agent": "Router", "detail": ""}],
+                    steps=[], report=None, summary=None)
+        text = req.text.strip()
+        if req.image:
+            text = f"[scene] {req.image}"
+        elif req.role and req.role != "user" and split_role(text)[0] == "user":
+            text = f"{req.role}: {text}"
+        is_scene = text.lower().startswith(("[scene]", "scene:", "[image]"))
+        timed_out = False
+        try:
+            direct = await on_chat(ctx, DEMO_USER, text)
+            if direct:
+                demo["replies"].append(direct)
+            # wait until every job this request started has finished (or time runs out)
+            while any(j.get("demo") == demo["id"] for j in jobs.values()):
+                if time.time() - t0 > DEMO_TIMEOUT:
+                    timed_out = True
+                    break
+                await asyncio.sleep(0.1)
+            if is_scene and not timed_out and not demo["question"]:
+                await asyncio.sleep(1.0)  # a clarifying question may still be on its way
+        except Exception as e:  # never break the page
+            ctx.logger.exception(f"[demo] {e}")
+            demo["replies"].append("Sorry, something went wrong on my side. Please try again.")
+        hop("Router", "reply to user")
+        out = "\n\n".join(r for r in demo["replies"] if r) or (
+            "Still thinking… the other agents are slow right now." if timed_out else "")
+        res = ChatOut(reply=out, question=demo["question"], pending_question=clarify.get(DEMO_USER),
+                      trace=demo["trace"], steps=demo["steps"], report=demo["report"], summary=demo["summary"],
+                      ms=int((time.time() - t0) * 1000), timed_out=timed_out)
+        for rid in [r for r, j in jobs.items() if j.get("demo") == demo["id"]]:
+            jobs[rid]["demo"] = None  # late replies to a timed-out request are dropped quietly
+        demo["id"] = None
+        return res
+
+
+class ResetOut(Model):
+    ok: bool
+
+
+@agent.on_rest_post("/reset", ChatIn, ResetOut)
+async def rest_reset(ctx: Context, req: ChatIn) -> ResetOut:
+    clarify.pop(DEMO_USER, None)
+    cache.clear()
+    return ResetOut(ok=True)
+
 
 if __name__ == "__main__":
     print("Conversation Router address:", agent.address)

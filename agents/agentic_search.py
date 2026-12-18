@@ -10,7 +10,8 @@ from shared import config
 from shared.chat import chat_protocol, make_reply
 from shared.models import SearchAnswer, SearchQuery, Snapshot, SnapshotRequest
 
-agent = Agent(name="agentic_search", seed=config.seed("search"), port=config.port("search"), mailbox=True)
+agent = Agent(name="agentic_search", seed=config.seed("search"), port=config.port("search"), mailbox=True,
+              resolve=config.resolver())
 MEMORY = config.address("memory")
 LLM = config.llm if config.LLM_API_KEY else None
 

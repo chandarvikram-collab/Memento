@@ -60,3 +60,29 @@ def llm(messages, model=None, max_tokens=300):
 
 # Show Agentic Search's reasoning steps in replies (great for the demo video)
 SHOW_STEPS = os.getenv("SHOW_STEPS", "true").lower() == "true"
+
+
+# ---------- Local fast path ----------
+# All 5 agents usually run on the same machine. Messages between them then go straight to
+# http://127.0.0.1:<port>/submit instead of through the Agentverse mailbox (≈2 s saved per hop).
+# Everyone else (ASI:One users, other teams' agents) is still resolved the normal way.
+LOCAL_FAST = os.getenv("LOCAL_FAST", "true").lower() == "true"
+
+
+def resolver():
+    if not LOCAL_FAST:
+        return None  # uAgents default
+    from uagents.resolver import GlobalResolver, Resolver
+
+    class LocalFirstResolver(Resolver):
+        def __init__(self):
+            self.local = {address(n): f"http://127.0.0.1:{a['port']}/submit" for n, a in AGENTS.items()}
+            self.fallback = GlobalResolver()
+
+        async def resolve(self, destination: str):
+            addr = destination.split("://")[-1]
+            if addr in self.local:
+                return addr, [self.local[addr]]
+            return await self.fallback.resolve(destination)
+
+    return LocalFirstResolver()

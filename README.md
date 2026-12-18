@@ -58,6 +58,40 @@ caregiver: summary
 `caregiver:` / `friend:` / `family:` / `guardian:` prefixes simulate other people asking (Access Guard decides).
 `[scene] ...` simulates a camera frame description; with `VISION_MODEL` set you can paste an image URL instead.
 
+## Demo UI (laptop, http://localhost:3000)
+
+A calm, phone-sized chat for the person using Memento, plus a "Behind the scenes" panel for the judges.
+It talks to the **live** agents: every message goes Router → Agentic Search → Memory Store → Access Guard (…) as real
+uAgent messages.
+
+```
+start_agents.bat     # 1) the 5 agents (keep this window open)
+start_demo.bat       # 2) the page server on port 3000; opens the browser   (or: python demo/server.py)
+```
+
+- **Chat:** type, or tap 🎤 (Chrome speech recognition, en-US). Memento's clarifying questions show up as yellow bubbles.
+  Your next message answers them.
+- **Viewing as User / Caregiver / Friend:** sends `caregiver: …` / `friend: …` so you can show the Access Guard
+  denying a friend.
+- **Behind the scenes:** shows the agent path lighting up in order, Agentic Search's reasoning steps, and the Data
+  Minimizer's privacy report (raw size → stored size, raw image deleted). The "Behind the scenes" button hides it.
+- **📷 Camera:** snaps a webcam frame, shrinks it to ≤512 px JPEG (q 0.6) and sends it to the Data Minimizer as a
+  `data:` URL. Without `LLM_API_KEY` + `VISION_MODEL` in `.env` the minimizer can't see, so the page deletes the
+  photo, shows its privacy report and offers a prefilled text description of the scene instead.
+- **Demo script** drawer: one click per demo line, in case the mic fails on stage. **↺ Start fresh** clears
+  Memento's memory before a run.
+
+How it works:
+- The Conversation Router exposes `POST http://127.0.0.1:8001/chat` with `{text, role, image}` → `{reply, question,
+  trace, steps, report, ...}`, using uAgents `on_rest_post`. It runs the same routing as the chat protocol and collects
+  the agents' replies for that request. Memory Store has a `POST /reset`. uAgents only accepts REST calls from this
+  machine, so nobody on Agentverse can reach either endpoint.
+- `demo/server.py` (FastAPI) serves `demo/index.html` and forwards `/api/chat`, `/api/scene` and `/api/reset` to
+  those endpoints, so the browser never needs CORS.
+- **Local fast path** (`LOCAL_FAST=true`, the default): when all 5 agents run on the same machine, they deliver to
+  each other directly on `127.0.0.1` instead of through the Agentverse mailbox. A question drops from ~14 s to ~0.1 s.
+  Messages from ASI:One users and other teams' agents still use the mailbox as before.
+
 ## Optional LLM
 
 Everything works rule-based with no key. Set `LLM_API_KEY` in `.env` (ASI:One key from asi1.ai, or OpenAI with
