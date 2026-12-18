@@ -36,8 +36,8 @@ Camera/scene → Data Minimizer → Router → Memory Store → (clarifying ques
 | conversation_router | 8001 | agent1qflna768j73vlkqmenva62n9297q5a2npwe345erjvqggx5zccwfzmhznwp | free |
 | memory_store | 8002 | agent1qf27njpy06ug2t204404a27wkdz4ltwdtht0qfqnar555axygwrz6a2pu8h | 5 |
 | agentic_search | 8003 | agent1qffgpa269s9z23xctl9hu5f8lxhrkv63agjpwv4tkq3wxs7cvpd5cflx2dq | 5 |
-| access_guard | 8004 | agent1qwk5r39whx7cyk4fnalzqclk5l42jphnaf0xer50fhuwmxw0pxskxa72whd | 10 |
-| data_minimizer | 8005 | agent1qg0gh2vj43xagsc2ay7eaelt26hmrs5dz3rmu2er9p9jyw2u0apekmw0y4g | 10 |
+| access_guard | 8004 | agent1qwk5r39whx7cyk4fnalzqclk5l42jphnaf0xer50fhuwmxw0pxskxa72whd | 5 |
+| data_minimizer | 8005 | agent1qg0gh2vj43xagsc2ay7eaelt26hmrs5dz3rmu2er9p9jyw2u0apekmw0y4g | 5 |
 
 All 5 are connected to Agentverse via **mailbox** (account jasimarshad@gmail.com), show Active + ASI Available,
 and have README/description/starter prompts filled in. Live test of the full chain passed in Agentverse chat.
