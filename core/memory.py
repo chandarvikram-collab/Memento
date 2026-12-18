@@ -31,7 +31,7 @@ def now() -> float:
 
 
 def hhmm(ts: float) -> str:
-    return datetime.fromtimestamp(ts).strftime("%-I:%M %p")
+    return datetime.fromtimestamp(ts).strftime("%I:%M %p").lstrip("0")
 
 
 def words(text: str) -> set:
