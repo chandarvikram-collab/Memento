@@ -1,0 +1,88 @@
+"""Memory Store agent: trustworthy memory with corrections, confidence and uncertainty resolution."""
+import sys, pathlib; sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+
+from uagents import Agent, Context
+
+from core.memory import MemoryBook
+from core.router import classify
+from shared import config
+from shared.chat import chat_protocol
+from shared.models import (AddEvent, ClarifyRequest, ConfirmEvent, CorrectEvent, EventAck,
+                           Snapshot, SnapshotRequest)
+
+agent = Agent(name="memory_store", seed=config.seed("memory"), port=config.port("memory"), mailbox=True)
+
+
+def load(ctx: Context) -> MemoryBook:
+    return MemoryBook(ctx.storage.get("book"))
+
+
+def save(ctx: Context, book: MemoryBook):
+    ctx.storage.set("book", book.to_dict())
+
+
+@agent.on_message(AddEvent)
+async def add_event(ctx: Context, sender: str, msg: AddEvent):
+    book = load(ctx)
+    if msg.event_type == "object_event":  # from Data Minimizer via Router: "item|status|location"
+        item, status, loc = (msg.text.split("|") + ["", "", ""])[:3]
+        question = book.object_event(item, status, loc or None)
+        save(ctx, book)
+        if question:
+            await ctx.send(sender, ClarifyRequest(item=item, question=question))
+        await ctx.send(sender, EventAck(request_id=msg.request_id, message=""))
+        return
+    reply = book.log(msg.text, msg.source, msg.confidence, msg.who, msg.event_type)
+    save(ctx, book)
+    await ctx.send(sender, EventAck(request_id=msg.request_id, message=reply))
+
+
+@agent.on_message(CorrectEvent)
+async def correct_event(ctx: Context, sender: str, msg: CorrectEvent):
+    book = load(ctx)
+    rewrite = None
+    if config.LLM_API_KEY:
+        def rewrite(old, corr):
+            return config.llm([{"role": "system", "content":
+                                "Apply the correction to the memory. Return only the corrected memory sentence."},
+                               {"role": "user", "content": f"Memory: {old}\nCorrection: {corr}"}], max_tokens=80)
+    reply = book.correct(msg.text, msg.source, rewrite)
+    save(ctx, book)
+    await ctx.send(sender, EventAck(request_id=msg.request_id, message=reply))
+
+
+@agent.on_message(ConfirmEvent)
+async def confirm_event(ctx: Context, sender: str, msg: ConfirmEvent):
+    book = load(ctx)
+    reply = book.confirm(msg.item, msg.answer)
+    save(ctx, book)
+    await ctx.send(sender, EventAck(request_id=msg.request_id, message=reply))
+
+
+@agent.on_message(SnapshotRequest)
+async def snapshot(ctx: Context, sender: str, msg: SnapshotRequest):
+    book = load(ctx)
+    await ctx.send(sender, Snapshot(request_id=msg.request_id, events=book.active(), identity=book.identity))
+
+
+# Standalone use from ASI:One: "remember ...", "actually ...", "summary"
+async def on_chat(ctx: Context, sender: str, text: str):
+    book = load(ctx)
+    intent = classify(text)
+    if text.lower().startswith(("summary", "daily summary")):
+        out = book.daily_summary()
+    elif intent == "correction":
+        out = book.correct(text)
+    elif intent == "question":
+        out = "I store memories. Ask the Agentic Search agent to look things up, or tell me something to remember."
+    else:
+        out = book.log(text.removeprefix("remember").strip(" :"))
+    save(ctx, book)
+    return out
+
+
+agent.include(chat_protocol(on_chat), publish_manifest=True)
+
+if __name__ == "__main__":
+    print("Memory Store address:", agent.address)
+    agent.run()
