@@ -114,6 +114,23 @@ def llm(messages, model=None, max_tokens=300, api_key=None, base_url=None, tempe
         print(f"[llm] call failed: {e}")
         return None
 
+# ---------- Agents bought from other builders on the AgentVerse Winterhack marketplace ----------
+# Addresses are public (not secrets). Empty address = that hook is off and Memento uses its own answer.
+BOUGHT = {
+    "scam": {"name": "Scam Sender Checker", "seller": "siddharthhtyagi", "env": "SCAM_AGENT",
+             "does": "Checks a phone number, email or website from a call or message the user describes, "
+                     "so Memento can warn them calmly and alert their caregiver."},
+    "summary": {"name": "AgentDoc", "seller": "hyunhomon", "env": "SUMMARY_AGENT",
+                "does": "Turns today's memory log (already redacted by Access Guard) into a short summary "
+                        "for the caregiver."},
+    "timeline": {"name": "DEADLINEDESK", "seller": os.getenv("TIMELINE_SELLER", ""), "env": "TIMELINE_AGENT",
+                 "does": "Turns today's appointments and pickups into a simple timeline: "
+                         "\"What's my day look like?\""},
+}
+for _b in BOUGHT.values():
+    _b["address"] = os.getenv(_b["env"], "").split("#")[0].strip()
+EXTERNAL_TIMEOUT = float(os.getenv("EXTERNAL_TIMEOUT", "15"))
+
 # Show Agentic Search's reasoning steps in replies (great for the demo video)
 SHOW_STEPS = os.getenv("SHOW_STEPS", "true").lower() == "true"
 

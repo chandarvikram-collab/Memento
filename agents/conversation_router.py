@@ -12,7 +12,9 @@ from uagents import Agent, Context, Model
 
 from core.guard import data_type_of
 from core.memory import MemoryBook, canon_item, item_label
+from core.memory import TIME_RE, hhmm
 from core.router import SMALLTALK, AnswerCache, classify, split_role
+from core.search import second_person
 from shared import config
 from shared.chat import chat_protocol, make_reply
 from shared.models import (AccessCheck, AccessDecision, AddEvent, ClarifyRequest, ConfirmEvent, CorrectEvent,
@@ -32,6 +34,132 @@ clarify_queue = {}  # user addr -> [(item, question)] asked after the current on
 NOT_ANSWERS = {"question", "scene", "admin", "smalltalk"}  # these never count as an answer to a pending question
 last_user = {"addr": None}
 cache = AnswerCache()
+
+# ---------- Agents bought from other builders (generic external-agent adapter) ----------
+EXT = config.BOUGHT
+ext_waiters = {}    # external agent address -> [Future] waiting for its next text reply
+BOUGHT_ADDRS = {b["address"]: b["name"] for b in EXT.values() if b["address"]}
+EXT_LOG = pathlib.Path(__file__).resolve().parent.parent / "external_replies.log"  # gitignored: what bought agents said
+
+
+def ext_log(addr: str, text: str):
+    try:
+        with EXT_LOG.open("a", encoding="utf-8") as f:
+            f.write(f"{time.strftime('%H:%M:%S')} {BOUGHT_ADDRS.get(addr, addr)}: {text[:600]!r}\n")
+    except OSError:
+        pass
+
+
+def agentdoc_text(raw: str) -> str:
+    """AgentDoc replies with JSON {"result": {"summary": [{"text": ...}]}}: turn it into bullet points."""
+    import json
+    try:
+        d = json.loads(raw)
+        items = [x.get("text", "").strip() for x in (d.get("result") or {}).get("summary", []) if isinstance(x, dict)]
+        items = [i for i in items if i]
+        return "\n".join(f"• {i}" for i in items) if items else ""
+    except (ValueError, AttributeError):
+        return raw.strip()
+
+
+async def ask_external(ctx: Context, key: str, text: str) -> Optional[str]:
+    """Send a ChatMessage (TextContent) to a bought agent and wait for its text reply.
+    Returns None on timeout / error / no address, so the caller falls back to Memento's own answer."""
+    addr = EXT[key]["address"]
+    if not addr:
+        return None
+    fut = asyncio.get_running_loop().create_future()
+    ext_waiters.setdefault(addr, []).append(fut)
+    ext_log(addr, ">> " + text)
+    async def send_and_wait():
+        await ctx.send(addr, make_reply(text, end=False))
+        return await fut
+    try:  # one overall limit: finding/sending to the agent + its reply
+        out = await asyncio.wait_for(send_and_wait(), config.EXTERNAL_TIMEOUT)
+        return (out or "").strip() or None
+    except Exception as e:  # timeout, unreachable agent, ...: never break the demo
+        ctx.logger.warning(f"[external] {EXT[key]['name']}: {type(e).__name__} {e}")
+        return None
+    finally:
+        if fut in ext_waiters.get(addr, []):
+            ext_waiters[addr].remove(fut)
+
+
+def ext_hop(key: str, detail: str) -> dict:
+    """A step by a bought agent in the Behind-the-scenes trace; its status is updated when it answers."""
+    entry = {"agent": EXT[key]["name"], "detail": detail, "bought": True, "status": "working"}
+    if demo["id"]:
+        demo["trace"].append(entry)
+    return entry
+
+
+def background(ctx: Context, user: str, work):
+    """Run a slow external call without blocking this agent's message loop. It counts as a job, so the demo
+    page's request waits for it (and its reply) like for any other agent."""
+    rid = new_job(user=user, ext=True)
+    did = demo["id"]
+
+    async def run():
+        try:
+            text = await work()
+            if text and (user != DEMO_USER or demo["id"] == did):
+                await reply(ctx, user, text)
+        except Exception as e:
+            ctx.logger.exception(f"[external] {e}")
+        finally:
+            jobs.pop(rid, None)
+    asyncio.create_task(run())
+
+
+CONTACT_RE = re.compile(r"(\+?\d[\d\s().-]{6,}\d)|([\w.+-]+@[\w-]+\.[\w.]+)|"
+                        r"\b((?:[a-z0-9-]+\.)+(?:com|net|org|io|co|info|biz|xyz|us|top|app|online|site|me))\b", re.I)
+SCAM_WORDS = re.compile(r"\b(call(?:ed|ing|s)?|text(?:ed|s)?|e-?mail(?:ed|s)?|says?|saying|said|bank|locked|prize|"
+                        r"won|winner|refund|irs|gift cards?|verify|suspended|password|code)\b", re.I)
+RISKY = re.compile(r"high[\s_-]*risk|suspicious|scam|fraud", re.I)
+DAY_RE = re.compile(r"\b(my day|what'?s next|whats next|today'?s (?:plan|plans|schedule|appointments)|"
+                    r"what do i have (?:on |planned |going on )?today|plans? (?:for )?today|schedule (?:for )?today|"
+                    r"what(?:'s| is) (?:happening|on) today)\b", re.I)
+
+
+def scam_signal(msg: str):
+    """'Someone called from 408-555-0199 saying my bank account is locked' -> ('Bank', '408-555-0199')."""
+    m = CONTACT_RE.search(msg)
+    if not m or not SCAM_WORDS.search(msg):
+        return None
+    contact = next(g for g in m.groups() if g).strip(" .,")
+    if m.group(1) and sum(c.isdigit() for c in contact) < 7:
+        return None  # a time or a small number, not a phone number
+    c = re.search(r"\b(?:from|claiming to be|pretending to be|says? (?:it'?s|they(?:'re| are)))\s+(?:the |my |a )?"
+                  r"([A-Za-z][A-Za-z&]+(?:\s[A-Z][A-Za-z&]+)*)", msg)
+    if c and c.group(1).lower() not in ("someone", "somebody", "a", "an", "number", "unknown"):
+        claimed = c.group(1).strip()
+    else:
+        low = msg.lower()
+        claimed = next((name for w, name in [("bank", "Bank"), ("irs", "IRS"), ("prize", "Prize notice"),
+                                             ("amazon", "Amazon"), ("police", "Police"), ("medicare", "Medicare")]
+                        if w in low), "Unknown sender")
+    return claimed, contact
+
+
+async def scam_check(ctx: Context, user: str, claimed: str, contact: str) -> str:
+    entry = ext_hop("scam", f"check “{claimed}: {contact}”")
+    verdict = await ask_external(ctx, "scam", f"{claimed}: {contact}")
+    if verdict is None:
+        entry.update(status="timeout", detail="no answer in time → fell back to our own")
+        return ("I couldn't check that number right now. To be safe, don't call back or share anything "
+                "until your caregiver has had a look.")
+    short = verdict.splitlines()[0][:90]
+    if RISKY.search(verdict) and not re.search(r"\b(not (?:a )?(?:scam|suspicious)|low[\s_-]*risk|safe)\b", verdict, re.I):
+        entry.update(status="done", detail=f"verdict: {short}")
+        rid = new_job(user=user, silent=True)
+        await send(ctx, MEMORY, AddEvent(request_id=rid, source="system",
+                                         text=f"Caregiver alert: possible scam from {contact} (claimed to be {claimed}). "
+                                              f"Scam Sender Checker: {short}"),
+                   user, "log a caregiver alert")
+        return "That looks like a scam. Don't call back or share anything. I've let your caregiver know."
+    entry.update(status="done", detail=f"verdict: {short}")
+    return ("The scam checker didn't flag that one, so it looks OK. Still, be careful: never share passwords, "
+            "codes or bank details on the phone.")
 
 # ---------- Demo web page bridge ----------
 DEMO_USER = "demo-user"   # fixed id for the local web page (not a real agent address)
@@ -122,6 +250,15 @@ async def reply(ctx: Context, user: str, text: str, end: bool = True):
 
 
 async def on_chat(ctx: Context, sender: str, text: str, answer_to: str = None):
+    # A reply from a bought agent we're waiting on: hand it to the waiting call, never treat it as a user
+    if sender in BOUGHT_ADDRS:
+        ext_log(sender, text)
+    waiting = [f for f in ext_waiters.get(sender, []) if not f.done()]
+    if waiting:
+        waiting[0].set_result(text)
+        return None
+    if sender in {b["address"] for b in EXT.values() if b["address"]}:
+        return None  # a late or extra message from a bought agent: ignore quietly
     last_user["addr"] = sender
     role, msg = split_role(text)
 
@@ -130,6 +267,12 @@ async def on_chat(ctx: Context, sender: str, text: str, answer_to: str = None):
     ctx.logger.info(f"[router] role={role} intent={intent}: {msg[:160]}")
     if sender == DEMO_USER:
         demo["trace"][0]["detail"] = f"intent: {intent}, role: {role}"
+
+    # A call / text / email the user describes with a number, address or website: ask the Scam Sender Checker
+    sig = scam_signal(msg) if role == "user" and intent not in ("scene", "admin") else None
+    if sig:
+        background(ctx, sender, lambda: scam_check(ctx, sender, *sig))
+        return None
 
     # Answer to the pending clarification question (uncertainty resolution). The page sends back the id of
     # the question it showed; a stale id means the message isn't an answer to the current question.
@@ -154,6 +297,13 @@ async def on_chat(ctx: Context, sender: str, text: str, answer_to: str = None):
         await send(ctx, MINIMIZER, MinimizeRequest(request_id=rid, text=None if url else body,
                                                    image_url=url.group(1) if url else None), sender,
                    "image → compress + mask" if url else "scene text → compress + mask")
+        return None
+
+    if intent == "question" and DAY_RE.search(msg):  # "What's my day look like?" -> timeline
+        if role not in ("user", "guardian", "caregiver"):
+            return "Sorry, that information isn't shared with you."
+        rid = new_job(user=sender, role=role, timeline=True)
+        await send(ctx, MEMORY, SnapshotRequest(request_id=rid), sender, "read today's appointments and pickups")
         return None
 
     if intent == "question":
@@ -192,6 +342,8 @@ async def on_chat(ctx: Context, sender: str, text: str, answer_to: str = None):
 @agent.on_message(EventAck)
 async def on_ack(ctx: Context, sender: str, msg: EventAck):
     job = jobs.pop(msg.request_id, None)
+    if job and job.get("silent"):
+        return
     if job and job.get("obj") and msg.message.startswith("clarify|"):
         # Memory Store lost track of an item: the question rides on the ack, so it can't arrive late
         _, item, question = (msg.message.split("|", 2) + ["", ""])[:3]
@@ -262,6 +414,20 @@ async def on_decision(ctx: Context, sender: str, msg: AccessDecision):
         await reply(ctx, job["user"], "Sorry, that information isn't shared with you.")
         return
     out = msg.redacted_text or job["answer"]
+    if job.get("question") == "summary" and EXT["summary"]["address"]:  # caregiver summary -> AgentDoc
+        user = job["user"]
+
+        async def summarize():
+            entry = ext_hop("summary", "summarize today's log (already redacted)")
+            s = await ask_external(ctx, "summary", out)  # AgentDoc summarizes the document it is sent
+            s = agentdoc_text(s) if s else None
+            if not s:
+                entry.update(status="timeout", detail="no answer in time → fell back to our own")
+                return out
+            entry.update(status="done", detail="summary ready")
+            return f"{s}\n\n(Summary by AgentDoc)"
+        background(ctx, user, summarize)
+        return
     if job["role"] == "user" and not job.get("clarifying"):
         cache.put(job["question"], out)
     if config.SHOW_STEPS and job.get("steps") and job["user"] != DEMO_USER:  # the web page shows steps itself
@@ -311,6 +477,33 @@ async def on_clarify(ctx: Context, sender: str, msg: ClarifyRequest):
 @agent.on_message(Snapshot)
 async def on_snapshot(ctx: Context, sender: str, msg: Snapshot):
     job = jobs.pop(msg.request_id, None)
+    if job and job.get("timeline"):
+        today = time.strftime("%Y-%m-%d")
+        evs = sorted([e for e in msg.events if e.get("status") == "active" and e.get("type") == "appointment"
+                      and time.strftime("%Y-%m-%d", time.localtime(e["time"])) == today], key=lambda e: e["time"])
+        lines = []
+        for e in evs:
+            t = re.search(TIME_RE, e["content"], re.I)
+            when = t.group(0).replace("at ", "").strip() if t else f"logged {hhmm(e['time'])}"
+            when = when + ":00" if when.isdigit() else when
+            lines.append(f"{when}: {second_person(e['content']).rstrip('.')}")
+        own = ("Here's your day:\n" + "\n".join(f"• {l}" for l in lines)) if lines else \
+            "I don't have any appointments or pickups for today."
+        if not lines or not EXT["timeline"]["address"]:
+            await reply(ctx, job["user"], own)
+            return
+
+        async def timeline():
+            entry = ext_hop("timeline", f"order {len(lines)} event(s) into a timeline")
+            t = await ask_external(ctx, "timeline", "Make a simple timeline for today, earliest first, one short "
+                                   "line per item, for someone with short-term memory loss:\n" + "\n".join(lines))
+            if not t:
+                entry.update(status="timeout", detail="no answer in time → fell back to our own")
+                return own
+            entry.update(status="done", detail="timeline ready")
+            return f"{t}\n\n(Timeline by DEADLINEDESK)"
+        background(ctx, job["user"], timeline)
+        return
     if job and job.get("summary"):
         text = MemoryBook({"events": msg.events, "identity": msg.identity}).daily_summary()
         await send(ctx, GUARD, AccessCheck(request_id=(rid := new_job(user=job["user"], role=job["role"],

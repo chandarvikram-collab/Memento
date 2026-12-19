@@ -53,7 +53,9 @@ def index():
 @app.get("/api/config")
 def cfg():
     return {"vision": config.vision_ready(), "vision_model": config.VISION_MODEL or None, "fallback_scene": FALLBACK_SCENE,
-            "agents": {n: config.address(n) for n in config.AGENTS}}
+            "agents": {n: config.address(n) for n in config.AGENTS},
+            "bought": [{"key": k, "name": b["name"], "seller": b["seller"], "address": b["address"], "does": b["does"]}
+                       for k, b in config.BOUGHT.items()]}
 
 
 @app.post("/api/chat")

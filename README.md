@@ -167,6 +167,21 @@ An OpenAI key in `LLM_API_KEY` with the ASI:One URL is used for vision and these
   or a repeated question
 Credit each creator in the submission.
 
+## Built with
+
+Memento combines our 5 agents with 3 agents bought from other builders on the AgentVerse Winterhack marketplace.
+Each one is called through the Router's external-agent adapter (Agent Chat Protocol, 15 s timeout); if it is slow
+or offline, Memento falls back to its own answer, so the demo never breaks.
+
+| Agent | Seller | What it does in Memento |
+|---|---|---|
+| **Scam Sender Checker** (`agent1qdsh5a4f4s4t2ttfjymvnmpt6xk7p5e7s280c43sarw697k7h8xmcucrt0u`) | siddharthhtyagi | When the user describes a call, text or email with a number, address or website ("Someone called from 408-555-0199 saying my bank account is locked"), Memento sends "<claimed sender>: <number>" to it. On HIGH RISK / SUSPICIOUS it tells the user calmly not to call back or share anything and logs a caregiver alert. |
+| **AgentDoc** (`agent1qtagadpgv47gv7cvawcfx32tws22q9z90a4crqjjv6c79atdynq8gz9jy6q`) | hyunhomon | "caregiver: summary": today's memory log, already redacted by Access Guard, is summarized by AgentDoc for the caregiver. |
+| **DEADLINEDESK** (`agent1qtkxa4tacsyxeg0mr9esarwrkxr7hkytafsegfn2cy4rk7gh3yavz4za0qa`) | | "What's my day look like?" / "What's next today?": today's appointments and pickups are turned into a simple timeline. |
+
+Addresses are set in `.env` (`SCAM_AGENT`, `SUMMARY_AGENT`, `TIMELINE_AGENT`). The demo page shows them in
+Behind the scenes under "From other builders", with a "bought" tag.
+
 ## Privacy
 
 Raw audio/images are never stored — only minimized text. Short-term memories expire after 24h.

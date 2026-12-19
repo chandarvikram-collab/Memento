@@ -159,6 +159,26 @@
   .pill.wait i { animation: blink 1s infinite; background: var(--c); }
   .p-router { --c: var(--c-router); } .p-search { --c: var(--c-search); } .p-memory { --c: var(--c-memory); }
   .p-guard { --c: var(--c-guard); } .p-minimizer { --c: var(--c-minimizer); }
+  .p-bought { --c: #b5527a; }
+  .group-h { font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 12px 0 6px; }
+  .pill { cursor: pointer; font-size: 15px; }
+  .pill.bought { border-style: dashed; }
+  .pill .tag { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; padding: 1px 6px; border-radius: 6px;
+               background: color-mix(in srgb, #b5527a 14%, white); color: #b5527a; }
+  .pill small { font-size: 12px; color: var(--muted); }
+  .pill.lit.bought { border-style: solid; }
+  .pill.timeout { --c: #c98a12; color: #9a6a0c; border-color: #c98a12; background: #fff6e3; }
+  .pill.timeout i { background: #c98a12; }
+  .chain { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin-top: 12px; font-size: 15px; min-height: 22px; }
+  .chain b { color: var(--c); font-weight: 600; } .chain .arrow { color: #b9b2a3; }
+  .chain .to { color: #9a6a0c; font-size: 13px; }
+  .caption { margin-top: 8px; font-size: 15px; color: var(--ink, #2c3330); min-height: 21px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pinfo { display: none; margin-top: 10px; padding: 10px 12px; border-radius: 12px; background: #faf8f3; border: 1px solid #e3ddd0; font-size: 14px; }
+  .pinfo.on { display: block; }
+  .pinfo code { font-size: 13px; } .pinfo button { font: inherit; font-size: 13px; margin-left: 6px; cursor: pointer; }
+  .pfoot { margin-top: 12px; font-size: 14px; color: var(--muted); }
+  ol.path li.timeout b { color: #9a6a0c; }
+  @media (prefers-reduced-motion: reduce) { .pill, .pill i { transition: none; } .pill.wait i { animation: none; } .pill.now { transform: none; } }
 
   ol.path { list-style: none; margin: 14px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
   ol.path li { display: grid; grid-template-columns: 26px 1fr; gap: 8px; font-size: 15px; animation: pop .25s ease-out; }
@@ -291,16 +311,23 @@
 
     <div class="card">
       <h2>Behind the scenes</h2>
-      <p class="sub">Every message travels between 5 Fetch.ai uAgents.</p>
+      <p class="sub">Every message travels between Fetch.ai uAgents. Only the ones a request touches light up.</p>
+      <div class="group-h">Our agents</div>
       <div class="pills" id="pills">
-        <div class="pill p-router" data-a="Router"><i></i>Router</div>
-        <div class="pill p-search" data-a="Agentic Search"><i></i>Agentic Search</div>
-        <div class="pill p-memory" data-a="Memory Store"><i></i>Memory Store</div>
-        <div class="pill p-guard" data-a="Access Guard"><i></i>Access Guard</div>
-        <div class="pill p-minimizer" data-a="Data Minimizer"><i></i>Data Minimizer</div>
+        <div class="pill p-router" data-a="Router" data-k="router"><i></i>Conversation Router</div>
+        <div class="pill p-search" data-a="Agentic Search" data-k="search"><i></i>Agentic Search</div>
+        <div class="pill p-memory" data-a="Memory Store" data-k="memory"><i></i>Memory Store</div>
+        <div class="pill p-guard" data-a="Access Guard" data-k="guard"><i></i>Access Guard</div>
+        <div class="pill p-minimizer" data-a="Data Minimizer" data-k="minimizer"><i></i>Data Minimizer</div>
       </div>
+      <div class="group-h">From other builders</div>
+      <div class="pills" id="boughtPills"></div>
+      <div class="pinfo" id="pinfo"></div>
+      <div class="caption" id="caption" aria-live="polite"></div>
+      <div class="chain" id="chain"></div>
       <ol class="path" id="path"><li class="empty" style="display:block">Send a message to see the agents work.</li></ol>
       <div class="meta" id="meta"></div>
+      <div class="pfoot">8 Fetch.ai agents · 5 ours · 3 from other builders</div>
     </div>
 
     <div class="card" id="watchCard" style="display:none">
@@ -695,25 +722,36 @@ $("#micBtn").onclick = () => {
 const panelOn = () => !document.body.classList.contains("hide-panel");
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
+function clearPills() { document.querySelectorAll(".pill").forEach(p => p.classList.remove("lit", "now", "wait", "timeout")); }
 function startPanel(isScene) {
-  document.querySelectorAll(".pill").forEach(p => p.classList.remove("lit", "now", "wait"));
+  clearPills();
   document.querySelector(".pill.p-router").classList.add("lit", "now", "wait");
-  $("#path").innerHTML = ""; $("#meta").textContent = "";
+  $("#path").innerHTML = ""; $("#meta").textContent = ""; $("#chain").innerHTML = "";
+  $("#caption").textContent = "Conversation Router — working…";
 }
 
 async function playTrace(d, opts = {}) {
   const trace = d.trace || [];
   const path = $("#path");
-  document.querySelectorAll(".pill").forEach(p => p.classList.remove("lit", "now", "wait"));
-  path.innerHTML = "";
+  clearPills();
+  path.innerHTML = ""; $("#chain").innerHTML = "";
   const delay = panelOn() && !reduceMotion ? Math.max(140, Math.min(320, 2200 / Math.max(trace.length, 1))) : 0;
   for (let i = 0; i < trace.length; i++) {
     const t = trace[i];
     document.querySelectorAll(".pill").forEach(p => p.classList.remove("now"));
     const pill = document.querySelector(`.pill[data-a="${t.agent}"]`);
-    if (pill) pill.classList.add("lit", "now");
+    const timedOut = t.status === "timeout";
+    if (pill) { pill.classList.add("lit", "now"); if (timedOut) pill.classList.add("timeout"); }
+    const shown = t.agent === "Router" ? "Conversation Router" : t.agent;
+    $("#caption").textContent = `${shown}${t.detail ? " — " + t.detail : ""}`;
+    const chain = $("#chain");
+    if (chain.childElementCount) { const a = document.createElement("span"); a.className = "arrow"; a.textContent = "→"; chain.append(a); }
+    const cb = document.createElement("b"); cb.className = (t.bought ? "p-bought" : AGENT_CLASS[t.agent] || "");
+    if (timedOut) cb.style.color = "#9a6a0c";
+    cb.textContent = shown; chain.append(cb);
+    if (timedOut) { const to = document.createElement("span"); to.className = "to"; to.textContent = "(timed out, fell back to our own)"; chain.append(to); }
     const li = document.createElement("li");
-    li.className = AGENT_CLASS[t.agent] || "";
+    li.className = (t.bought ? "p-bought" : AGENT_CLASS[t.agent] || "") + (timedOut ? " timeout" : "");
     li.innerHTML = `<span class="n">${i + 1}</span><div><b></b> <span class="d"></span></div>`;
     li.querySelector("b").textContent = t.agent;
     li.querySelector(".d").textContent = t.detail ? "— " + t.detail : "";
@@ -721,6 +759,8 @@ async function playTrace(d, opts = {}) {
     if (delay) await sleep(delay);
   }
   document.querySelectorAll(".pill").forEach(p => p.classList.remove("now"));
+  const last = trace.filter(t => t.bought).pop();
+  $("#caption").textContent = last ? (last.status === "timeout" ? `${last.agent} timed out — fell back to our own answer` : `${last.agent} — done`) : (trace.length ? "Done" : "");
   const agents = new Set(trace.map(t => t.agent));
   $("#meta").textContent = d.ms != null
     ? `${agents.size} agent${agents.size === 1 ? "" : "s"} · ${Math.max(trace.length - 1, 0)} hops · ${d.ms} ms${d.timed_out ? " · timed out" : ""}`
@@ -942,13 +982,44 @@ $("#resetBtn").onclick = async () => {
   $("#steps").innerHTML = '<li class="empty" style="background:none;border:0;padding:0">Ask a question to see how Memento searches its memory.</li>';
   mz.history = []; $("#mzHist").innerHTML = "";
   mzEmpty("Start watching (📷) or snap a photo to see a frame turn into text.");
-  document.querySelectorAll(".pill").forEach(p => p.classList.remove("lit", "now", "wait"));
+  clearPills(); $("#chain").innerHTML = ""; $("#caption").textContent = "";
 };
 $("#sendBtn").onclick = () => send(input.value);
 input.addEventListener("keydown", e => { if (e.key === "Enter") send(input.value); });
 
 fetch("/api/config").then(r => r.json()).then(c => {
   cfg = c;
+  const ours = {router: "Understands each message, routes it to the right agents and replies calmly.",
+    search: "Plans and runs the memory search: synonyms, multi-hop item → container → place, steps you can see.",
+    memory: "Keeps short- and long-term memory with corrections, confidence and history; asks when it loses track.",
+    guard: "Decides who may see what (user, caregiver, friend), masks private details, keeps an audit log.",
+    minimizer: "Turns camera frames and scenes into a few bytes of text and throws the raw data away."};
+  const info = $("#pinfo");
+  const short = a => a ? a.slice(0, 14) + "…" + a.slice(-6) : "(not set)";
+  const showInfo = (el, title, does, addr, bought, seller) => {
+    if (info.dataset.k === title && info.classList.contains("on")) { info.classList.remove("on"); return; }
+    info.dataset.k = title; info.classList.add("on"); info.innerHTML = "";
+    const h = document.createElement("b"); h.textContent = title + (seller ? ` — by ${seller}` : ""); info.append(h);
+    const d = document.createElement("div"); d.textContent = does; info.append(d);
+    const a = document.createElement("div"); a.style.marginTop = "6px";
+    const c = document.createElement("code"); c.textContent = short(addr); c.title = addr || ""; a.append(c);
+    if (addr) { const btn = document.createElement("button"); btn.textContent = "Copy";
+      btn.onclick = () => navigator.clipboard.writeText(addr).then(() => { btn.textContent = "Copied ✓"; }); a.append(btn); }
+    info.append(a);
+    const f = document.createElement("div"); f.style.cssText = "margin-top:6px;color:var(--muted)";
+    f.textContent = bought ? "Bought on the AgentVerse Winterhack marketplace" : "Built by our team for Memento";
+    info.append(f);
+  };
+  document.querySelectorAll("#pills .pill").forEach(el => {
+    el.onclick = () => showInfo(el, el.textContent.trim(), ours[el.dataset.k] || "", (c.agents || {})[el.dataset.k], false, "");
+  });
+  (c.bought || []).forEach(b => {
+    const el = document.createElement("div"); el.className = "pill bought p-bought"; el.dataset.a = b.name;
+    el.innerHTML = `<i></i><span></span><span class="tag">bought</span><small></small>`;
+    el.children[1].textContent = b.name; el.querySelector("small").textContent = b.seller ? "by " + b.seller : "";
+    el.onclick = () => showInfo(el, b.name, b.does, b.address, true, b.seller);
+    $("#boughtPills").append(el);
+  });
   const list = $("#agentsList");
   const names = {router: "Conversation Router", memory: "Memory Store", search: "Agentic Search", guard: "Access Guard", minimizer: "Data Minimizer"};
   Object.entries(c.agents || {}).forEach(([k, a]) => {
