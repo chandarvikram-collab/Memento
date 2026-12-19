@@ -34,7 +34,7 @@ cache = AnswerCache()
 DEMO_USER = "demo-user"   # fixed id for the local web page (not a real agent address)
 DEMO_TIMEOUT = 25
 demo = {"id": None, "replies": [], "question": None, "trace": [], "steps": [], "report": None, "summary": None,
-        "watch": None, "objects": []}
+        "watch": None, "objects": [], "structured": None, "object_events": []}
 demo_lock = asyncio.Lock()
 
 # Watch mode (continuous camera): remember which watch-list items were in view in the previous frames, so an
@@ -49,19 +49,29 @@ def item_name(o: str) -> str:
     return "pills" if "pill" in o else o
 
 
-def watch_track(session: str, objects: list, already: set) -> list:
+def watch_track(session: str, structured: dict, already: set) -> list:
+    """Compare this frame's watch_items (from the vision model) with what was in view before.
+    Visible before, and now out of view / not listed: with a location -> 'placed' (remember where),
+    without one -> 'left_view' (Memory Store asks where it went, rate-limited)."""
     if watch["session"] != session:
         watch.update(session=session, frame=0, seen={})
     watch["frame"] += 1
-    visible = {item_name(o) for o in objects}
+    items = structured.get("watch_items")
+    if items is None:  # no strict-JSON vision reply: nothing reliable to track
+        return []
+    now = {item_name(wi["item"]): wi for wi in items}
+    visible = {i for i, wi in now.items() if wi.get("state") in ("in_hand", "visible")}
     gone = []
     for item in list(watch["seen"]):
-        if item not in visible:
-            del watch["seen"][item]
-            if item not in already:
-                gone.append({"item": item, "status": "left_view", "location": None})
-    for v in visible:
-        watch["seen"][v] = watch["frame"]
+        if item in visible:
+            continue
+        del watch["seen"][item]
+        if item in already:
+            continue
+        loc = (now.get(item) or {}).get("location")
+        gone.append({"item": item, "status": "placed" if loc else "left_view", "location": loc})
+    for i in visible:
+        watch["seen"][i] = now[i]["state"]
     return gone
 
 
@@ -97,7 +107,8 @@ async def on_chat(ctx: Context, sender: str, text: str):
     role, msg = split_role(text)
 
     # 1) Answer to a clarification question we asked (uncertainty resolution)
-    if role == "user" and sender in clarify:
+    # (camera frames and scene descriptions are never an answer, only what the user says)
+    if role == "user" and sender in clarify and not re.match(r"^\s*(\[scene\]|scene:|\[image\])", msg, re.I):
         item = clarify.pop(sender)
         rid = new_job(user=sender)
         await send(ctx, MEMORY, ConfirmEvent(request_id=rid, item=item, answer=msg), sender,
@@ -207,10 +218,15 @@ async def on_minimized(ctx: Context, sender: str, msg: MinimizeResult):
         hop("Data Minimizer", msg.report)
         demo["report"], demo["summary"] = msg.report, msg.summary
     events = list(msg.object_events)
+    tracked = []
     if job.get("watch"):  # live camera frame: no chat reply per frame, just track what's in view
-        events += watch_track(job["watch"], msg.structured.get("objects") or [],
-                              {item_name(e["item"]) for e in events})
-        demo["objects"] = sorted(watch["seen"])
+        tracked = watch_track(job["watch"], msg.structured, {item_name(e["item"]) for e in events})
+        events += tracked
+        demo["objects"] = [{"item": i, "state": s} for i, s in sorted(watch["seen"].items())]
+    if job["user"] == DEMO_USER:  # the page shows exactly what the minimizer returned
+        demo["structured"] = msg.structured
+        demo["object_events"] = ([dict(e, source="Data Minimizer") for e in msg.object_events]
+                                 + [dict(e, source="Router watch tracking") for e in tracked])
     else:
         await reply(ctx, job["user"], f"👁 {msg.summary}\n\n🗜 {msg.report}", end=not events)
     for oe in events:
@@ -265,6 +281,8 @@ class ChatOut(Model):
     report: Optional[str] = None
     summary: Optional[str] = None
     objects: list = []              # watch mode: watch-list items in view right now
+    structured: Optional[dict] = None   # Data Minimizer structured output for this request
+    object_events: list = []        # watch-list events (minimizer + watch tracking)
     vision: bool = False            # Data Minimizer can describe images (VISION_MODEL set)
     ms: int = 0
     timed_out: bool = False
@@ -276,7 +294,7 @@ async def rest_chat(ctx: Context, req: ChatIn) -> ChatOut:
         t0 = time.time()
         demo.update(id=str(uuid4()), replies=[], question=None, trace=[{"agent": "Router", "detail": ""}],
                     steps=[], report=None, summary=None, watch=req.watch if req.image else None, objects=[],
-                    events_sent=False)
+                    events_sent=False, structured=None, object_events=[])
         text = req.text.strip()
         if req.image:
             text = f"[scene] {req.image}"
@@ -305,6 +323,7 @@ async def rest_chat(ctx: Context, req: ChatIn) -> ChatOut:
         res = ChatOut(reply=out, question=demo["question"], pending_question=clarify.get(DEMO_USER),
                       trace=demo["trace"], steps=demo["steps"], report=demo["report"], summary=demo["summary"],
                       objects=demo["objects"], vision=config.vision_ready(),
+                      structured=demo["structured"], object_events=demo["object_events"],
                       ms=int((time.time() - t0) * 1000), timed_out=timed_out)
         for rid in [r for r, j in jobs.items() if j.get("demo") == demo["id"]]:
             jobs[rid]["demo"] = None  # late replies to a timed-out request are dropped quietly

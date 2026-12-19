@@ -171,17 +171,44 @@
   ul.steps { margin: 0; padding-left: 0; list-style: none; display: flex; flex-direction: column; gap: 8px; }
   ul.steps li { font-size: 15px; padding: 8px 12px; background: #f3f4fa; border-left: 3px solid var(--c-search); border-radius: 8px; animation: pop .25s ease-out; }
 
-  .mini { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 10px; text-align: center; margin: 4px 0 12px; }
-  .mini .num { font-size: 26px; font-weight: 700; }
-  .mini .raw .num { color: #9a9f9d; text-decoration: line-through; text-decoration-thickness: 2px; }
-  .mini .kept .num { color: var(--c-minimizer); }
-  .mini .lbl { font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
-  .mini .arrow { font-size: 24px; color: var(--c-minimizer); }
-  .checks { display: flex; flex-wrap: wrap; gap: 6px; }
-  .checks span { font-size: 14px; background: #f1ecf7; color: #5d4585; padding: 4px 10px; border-radius: 999px; }
-  .mini-sum { font-size: 15px; margin-top: 10px; padding: 8px 12px; background: #faf8f3; border-radius: 10px; }
-  #miniCard.flash { animation: flash 1.4s ease-out; }
-  @keyframes flash { 0% { box-shadow: 0 0 0 0 rgba(138,107,176,.55); } 100% { box-shadow: 0 0 0 18px rgba(138,107,176,0); } }
+  /* ---------- Data Minimizer at work ---------- */
+  #mzCard { border-color: #ddd2ea; }
+  #mzCard h3 { color: var(--c-minimizer); display: flex; align-items: center; gap: 8px; }
+  #mzCard h3 .x { margin-left: auto; display: none; border: 0; background: #ece7dc; border-radius: 999px; padding: 4px 12px; font-size: 14px; text-transform: none; letter-spacing: 0; color: var(--ink); }
+  #mzOverlay #mzCard h3 .x { display: inline-block; }
+  .mz-stage { position: relative; aspect-ratio: 4 / 3; background: #1f2421; border-radius: 14px; overflow: hidden; display: grid; place-items: center; }
+  .mz-stage.text { aspect-ratio: auto; min-height: 110px; background: #faf8f3; place-items: stretch; padding: 14px 16px; border: 1px solid var(--line); }
+  .mz-stage.empty { aspect-ratio: auto; min-height: 90px; background: #faf8f3; border: 1px dashed var(--line); color: var(--muted); font-size: 15px; font-style: italic; padding: 14px; text-align: center; }
+  .mz-img { width: 100%; height: 100%; object-fit: contain; image-rendering: pixelated; transition: opacity .17s linear; }
+  .mz-scan { position: absolute; left: 0; right: 0; top: 0; height: 3px; background: #c9f7da; box-shadow: 0 0 14px 4px rgba(120,230,170,.75); animation: scan .8s linear infinite alternate; }
+  @keyframes scan { from { top: 0; } to { top: calc(100% - 3px); } }
+  .mz-caption { font-size: 17px; line-height: 1.45; min-height: 1.45em; }
+  .mz-caption.off { color: var(--muted); font-style: italic; }
+  .mz-caption.typing::after { content: "▍"; color: var(--c-minimizer); animation: blink 1s infinite; }
+  .mz-json { font-family: ui-monospace, Consolas, "Cascadia Mono", monospace; font-size: 13px; background: #f1eef7; color: #3f2f60; padding: 8px 10px; border-radius: 8px; margin: 10px 0 0; white-space: pre-wrap; animation: pop .25s ease-out; }
+  .mz-ev { display: inline-block; background: var(--ask); border: 1px solid var(--ask-line); color: #7a5810; padding: 3px 10px; border-radius: 999px; font-size: 14px; font-weight: 700; margin: 8px 6px 0 0; animation: pop .25s ease-out; }
+  .mz-label { font-size: 14px; color: var(--muted); margin: 8px 0 0; min-height: 20px; }
+  .mz-bar { margin-top: 10px; }
+  .mz-count { font-size: 20px; font-weight: 700; color: var(--c-minimizer); font-variant-numeric: tabular-nums; }
+  .mz-count s { color: #9a9f9d; font-weight: 400; }
+  .checks { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+  .checks span { font-size: 14px; background: #f1ecf7; color: #5d4585; padding: 4px 10px; border-radius: 999px; animation: pop .25s ease-out; }
+  .mz-note { font-size: 13px; color: var(--sage-dark); margin-top: 8px; min-height: 18px; }
+  .mz-hist { margin-top: 10px; display: flex; flex-direction: column; gap: 4px; }
+  .mz-hist details { font-size: 13px; background: #faf8f3; border-radius: 8px; padding: 5px 10px; }
+  .mz-hist summary { cursor: pointer; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .mz-hist pre { font-family: ui-monospace, Consolas, monospace; font-size: 12px; white-space: pre-wrap; margin: 6px 0 2px; }
+  #mzOverlay { position: fixed; inset: 0; background: rgba(30,32,30,.55); display: none; z-index: 20; align-items: center; justify-content: center; padding: 24px; }
+  #mzOverlay.show { display: flex; }
+  #mzOverlay #mzCard { width: min(780px, 100%); max-height: 94vh; overflow-y: auto; }
+  #mzOverlay h3 { font-size: 16px; }
+  #mzOverlay .mz-caption { font-size: 26px; }
+  #mzOverlay .mz-json { font-size: 17px; }
+  #mzOverlay .mz-count { font-size: 32px; }
+  #mzOverlay .mz-label, #mzOverlay .checks span, #mzOverlay .mz-ev { font-size: 17px; }
+  @media (prefers-reduced-motion: reduce) {
+    .mz-scan, .mz-caption.typing::after, .mz-json, .mz-ev, .checks span { animation: none; }
+  }
 
   details.agents summary { cursor: pointer; font-size: 15px; color: var(--muted); }
   details.agents code { font-size: 12px; word-break: break-all; color: var(--muted); }
@@ -215,6 +242,7 @@
     <button data-role="friend">Friend</button>
   </div>
   <button class="tbtn on" id="togglePanel">Behind the scenes</button>
+  <button class="tbtn" id="toggleMz">Show minimizer</button>
   <button class="tbtn" id="toggleDrawer">Demo script</button>
 </header>
 
@@ -251,6 +279,16 @@
   </section>
 
   <aside id="panel">
+    <div class="card" id="mzCard">
+      <h3>Data Minimizer at work <button class="x" id="mzClose">Close</button></h3>
+      <div class="mz-stage empty" id="mzStage">Start watching (📷) or snap a photo to see a frame turn into text.</div>
+      <div class="mz-label" id="mzLabel"></div>
+      <div id="mzOut"></div>
+      <div class="mz-bar" id="mzBar"></div>
+      <div class="mz-note" id="mzNote"></div>
+      <div class="mz-hist" id="mzHist"></div>
+    </div>
+
     <div class="card">
       <h2>Behind the scenes</h2>
       <p class="sub">Every message travels between 5 Fetch.ai uAgents.</p>
@@ -278,16 +316,13 @@
       <ul class="steps" id="steps"><li class="empty" style="background:none;border:0;padding:0">Ask a question to see how Memento searches its memory.</li></ul>
     </div>
 
-    <div class="card" id="miniCard">
-      <h3>Data Minimizer — privacy report</h3>
-      <div id="mini"><div class="empty">Start watching (📷) to see camera frames shrink to a few bytes.</div></div>
-    </div>
-
     <div class="card">
       <details class="agents" id="agentsList"><summary>Live agent addresses (Agentverse)</summary></details>
     </div>
   </aside>
 </main>
+
+<div id="mzOverlay"></div>
 
 <aside id="drawer">
   <h2>Demo script</h2>
@@ -400,6 +435,7 @@ async function send(raw, opts = {}) {
   }
   const th = thinking();
   startPanel(isScene || opts.imageUrl);
+  const run = opts.imageUrl ? mzStart(opts.imageUrl) : null;
   let d;
   try {
     d = opts.imageUrl ? await post("/api/scene", {image: opts.imageUrl})
@@ -409,6 +445,8 @@ async function send(raw, opts = {}) {
     setStatus(false);
     d = {reply: "I can't reach the demo server. Is start_demo.bat running?", trace: [], steps: []};
   }
+  if (run) (d.report ? run.finish(d) : mzFail(run, d.reply || "The Data Minimizer didn't answer"));
+  else if (isScene && d.report) mzTextOut(d);
   await playTrace(d, opts);
   th.remove();
   showReply(d, text.replace(/^\s*(\[scene\]|scene:)\s*/i, ""));
@@ -458,14 +496,16 @@ async function startWatching() {
   }
   $("#video").srcObject = stream;
   w = {id: (crypto.randomUUID ? crypto.randomUUID() : String(Date.now())), t0: Date.now(), seen: 0, sent: 0,
-       raw: 0, stored: 0, last: null, pending: false};
+       raw: 0, stored: 0, last: null, pending: false, nochange: 0, lastKey: null, lastWords: null};
   $("#watch").classList.add("show");
+  $("#watch .note").textContent = cfg.vision ? "Frames are described, then deleted. No images are kept."
+                                             : "Vision model not configured: frames are not being described or sent.";
   const b = $("#camBtn"); b.classList.add("watching"); b.textContent = "⏹"; b.title = b.ariaLabel = "Stop watching";
   $("#watchCard").style.display = ""; $("#wlog").innerHTML = ""; $("#inview").innerHTML = "";
   updateTotals();
   setVisionNote();
   wlog("started watching", "skip");
-  if (!cfg.vision) showFallback({reason: "vision model not configured"});
+  if (!cfg.vision) { wlog("vision model not configured: nothing is sent", "skip"); showFallback({reason: "vision model not configured"}); }
   w.timer = setInterval(watchTick, WATCH.every);
   w.clock = setInterval(updateClock, 1000); updateClock();
   setTimeout(watchTick, 600);
@@ -491,14 +531,28 @@ function updateClock() {
 
 function updateTotals() {
   if (!w) return;
-  $("#wtotals").textContent = `Frames seen ${w.seen} · sent ${w.sent} · raw ${fmtBytes(w.raw)} → stored ${fmtBytes(w.stored)} · images kept: 0 ✓`
-    + (w.change != null ? `  ·  last change Δ${w.change.toFixed(1)} (sends at ≥${WATCH.diff})` : "");
+  $("#wtotals").textContent = cfg.vision
+    ? `Frames seen ${w.seen} · sent ${w.sent} · no change ${w.nochange} · raw ${fmtBytes(w.raw)} → stored ${fmtBytes(w.stored)} · images kept: 0 ✓`
+      + (w.change != null ? `  ·  last change Δ${w.change.toFixed(1)} (sends at ≥${WATCH.diff})` : "")
+    : "Frames sent: 0 (vision off) · images kept: 0 ✓";
 }
 
 function setVisionNote() {
   $("#visionNote").innerHTML = cfg.vision
     ? `<div class="vok">👁 Vision on (${cfg.vision_model || "vision model"}): the Data Minimizer describes each frame.</div>`
-    : `<div class="vwarn"><b>Vision model not configured — describing frames is off.</b><br>Frames still go through the Data Minimizer (privacy report). Use the text box in the chat to describe the scene.</div>`;
+    : `<div class="vwarn"><b>Vision model not configured: frames are not being described.</b><br>Nothing is sent. Use the text box in the chat to narrate the scene.</div>`;
+}
+
+// near-duplicate captions don't get a new log row: same words (lowercase, no punctuation) or
+// same watch items with mostly the same words
+function captionWords(s) { return (s || "").toLowerCase().replace(/[^a-z0-9\s]/g, " ").split(/\s+/).filter(Boolean); }
+function nearDuplicate(prevWords, prevKey, words, key) {
+  if (!prevWords) return false;
+  if (prevWords.join(" ") === words.join(" ")) return true;
+  if (prevKey !== key) return false;
+  const a = new Set(prevWords), b = new Set(words);
+  const inter = [...a].filter(x => b.has(x)).length, union = new Set([...a, ...b]).size;
+  return union ? inter / union >= 0.6 : true;
 }
 
 function wlog(text, cls = "") {
@@ -512,34 +566,51 @@ function wlog(text, cls = "") {
 }
 
 async function watchTick() {
-  if (!w || document.hidden) return;
+  if (!w || document.hidden || !cfg.vision) return;  // no real vision model: send nothing
   const f = grabFrame();
   if (!f) return;
   w.seen++; w.raw += bytesOf(f.url);
   w.change = w.last ? meanDiff(f.gray, w.last) : null;
   const change = w.last ? meanDiff(f.gray, w.last) : 255;
   updateTotals();
-  if (w.pending || change < WATCH.diff) return;  // one frame at a time, and only when the scene changed
+  // one frame at a time, only when the scene changed, and after the previous frame's animation
+  if (w.pending || mz.busy || change < WATCH.diff) return;
   const session = w;
   session.pending = true; session.last = f.gray; session.sent++;
+  const run = mzStart(f.url);
   let d;
   try { d = await post("/api/scene", {image: f.url, watch: session.id}); }
   catch (e) { d = null; setStatus(false); }
   session.pending = false;
-  if (w !== session) return;  // stopped meanwhile
-  if (!d || d.error || d.fallback && d.reason && /too big/.test(d.reason)) { wlog("frame not delivered" + (d && d.reason ? `: ${d.reason}` : ""), "skip"); return; }
-  w.stored += storedOf(d.report);
-  updateTotals();
-  const desc = d.vision && d.summary && !/no vision model/.test(d.summary) ? d.summary : "scene changed (not described: vision off)";
-  wlog(`${desc}  · Δ${Math.round(change)}`, d.question ? "alert" : "");
-  $("#inview").innerHTML = "";
-  if (d.vision) {
-    const l = document.createElement("span"); l.textContent = "In view:"; $("#inview").append(l);
-    (d.objects && d.objects.length ? d.objects : ["nothing on the watch list"]).forEach(o => {
-      const b = document.createElement("b"); b.textContent = o; $("#inview").append(b);
-    });
+  if (!d || d.error || !d.report) {
+    mzFail(run, (d && (d.reason || d.reply)) || "Frame not delivered");
+    if (w === session) wlog("frame not delivered" + (d && d.reason ? `: ${d.reason}` : ""), "skip");
+    return;
   }
-  if (d.report) showMini(d);
+  run.finish(d);
+  if (w !== session) return;  // stopped meanwhile
+  w.stored += storedOf(d.report);
+  const items = (d.structured && d.structured.watch_items) || [];
+  const key = items.map(i => `${i.item}:${i.state}`).sort().join(",");
+  const words = captionWords(d.summary);
+  if (!d.question && nearDuplicate(w.lastWords, w.lastKey, words, key)) {
+    w.nochange++;  // same scene described again: count it instead of repeating the row
+    const last = $("#wlog li:not(.skip)");
+    if (last) { last.dataset.n = (+last.dataset.n || 0) + 1; last.querySelector(".nc").textContent = `  · no change ×${last.dataset.n}`; }
+  } else {
+    wlog(d.summary || "", d.question ? "alert" : "");
+    const nc = document.createElement("span"); nc.className = "nc"; nc.style.color = "var(--muted)";
+    $("#wlog li").lastChild.append(nc);
+    w.lastWords = words; w.lastKey = key;
+  }
+  updateTotals();
+  // "In view" chips straight from the model's watch_items, as tracked by the Router
+  const iv = $("#inview"); iv.innerHTML = "";
+  const l = document.createElement("span"); l.textContent = "In view:"; iv.append(l);
+  const seen = d.objects && d.objects.length ? d.objects : null;
+  (seen || [{item: "nothing on the watch list"}]).forEach(o => {
+    const b = document.createElement("b"); b.textContent = o.state ? `${o.item} · ${o.state.replace(/_/g, " ")}` : o.item; iv.append(b);
+  });
   if (d.question) {
     if (!busy) await playTrace(d);
     markAsksAnswered();
@@ -549,7 +620,10 @@ async function watchTick() {
 
 $("#camBtn").onclick = () => (w ? stopWatching() : startWatching());
 $("#stopWatch").onclick = () => stopWatching();
-$("#snapOne").onclick = () => { const f = grabFrame(); if (f) send("[photo]", {imageUrl: f.url}); };
+$("#snapOne").onclick = () => {
+  if (!cfg.vision) { showFallback({reason: "vision model not configured"}); return; }
+  const f = grabFrame(); if (f) send("[photo]", {imageUrl: f.url});
+};
 document.addEventListener("visibilitychange", () => { if (document.hidden) stopWatching("tab hidden"); });
 
 function speak(text) {
@@ -563,6 +637,8 @@ function speak(text) {
 }
 
 function showFallback(d) {
+  const open = document.querySelector("#chat .fallback");
+  if (open) { open.scrollIntoView({block: "nearest"}); return; }  // one narration box at a time
   const box = document.createElement("div");
   box.className = "fallback";
   const why = d.reason ? ` (${d.reason})` : "";
@@ -611,13 +687,12 @@ function startPanel(isScene) {
   $("#path").innerHTML = ""; $("#meta").textContent = "";
 }
 
-let photoMini = false;  // keep a photo's privacy numbers on screen during its text fallback
 async function playTrace(d, opts = {}) {
   const trace = d.trace || [];
   const path = $("#path");
   document.querySelectorAll(".pill").forEach(p => p.classList.remove("lit", "now", "wait"));
   path.innerHTML = "";
-  const delay = panelOn() ? Math.max(140, Math.min(320, 2200 / Math.max(trace.length, 1))) : 0;
+  const delay = panelOn() && !reduceMotion ? Math.max(140, Math.min(320, 2200 / Math.max(trace.length, 1))) : 0;
   for (let i = 0; i < trace.length; i++) {
     const t = trace[i];
     document.querySelectorAll(".pill").forEach(p => p.classList.remove("now"));
@@ -640,29 +715,165 @@ async function playTrace(d, opts = {}) {
     const ul = $("#steps"); ul.innerHTML = "";
     d.steps.forEach(s => { const li = document.createElement("li"); li.textContent = s; ul.append(li); });
   }
-  if (d.report && !(photoMini && opts.afterPhoto)) showMini(d);
-  photoMini = !!opts.imageUrl;
 }
 
-function showMini(d) {
-  const m = d.report.match(/([\d.]+ (?:KB|MB|bytes)) raw → ([\d.]+ (?:KB|MB|bytes)) stored(?: \((\d+)x smaller\))?/);
-  const stored = m ? m[2] : (d.report.match(/([\d.]+ (?:KB|MB|bytes)) stored/) || [])[1] || "";
-  const masked = (d.report.match(/(\d+) private detail/) || [])[1] || "0";
-  const isImg = /faces not stored/.test(d.report) || /image/.test(d.summary || "");
-  const box = $("#mini"); box.innerHTML = "";
-  const grid = document.createElement("div"); grid.className = "mini";
-  grid.innerHTML = `<div class="raw"><div class="num"></div><div class="lbl">raw ${isImg ? "photo" : "words"}</div></div>`
-    + `<div class="arrow">→</div><div class="kept"><div class="num"></div><div class="lbl">stored</div></div>`;
-  grid.querySelector(".raw .num").textContent = m ? m[1] : "📝";
-  grid.querySelector(".kept .num").textContent = stored;
-  box.append(grid);
-  const checks = document.createElement("div"); checks.className = "checks";
-  [m && m[3] ? `${m[3]}× smaller` : null, isImg ? "raw image deleted ✓" : "raw text discarded ✓",
-   isImg ? "faces not stored ✓" : null, `${masked} private detail${masked === "1" ? "" : "s"} masked`]
-    .filter(Boolean).forEach(c => { const s = document.createElement("span"); s.textContent = c; checks.append(s); });
-  box.append(checks);
-  if (d.summary && !/no vision model/.test(d.summary)) { const s = document.createElement("div"); s.className = "mini-sum"; s.textContent = "Kept: “" + d.summary + "”"; box.append(s); }
-  const card = $("#miniCard"); card.classList.remove("flash"); void card.offsetWidth; card.classList.add("flash");
+/* ---------- Data Minimizer at work: a frame turns into text (real response data only) ---------- */
+const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const mz = {busy: false, history: []};
+const MZ_TIMEOUT = 20000;
+
+function mzEmpty(text) {
+  const st = $("#mzStage"); st.className = "mz-stage empty"; st.textContent = text;
+  $("#mzLabel").textContent = ""; $("#mzOut").innerHTML = ""; $("#mzBar").innerHTML = ""; $("#mzNote").textContent = "";
+}
+function mzClear() { const st = $("#mzStage"); st.className = "mz-stage"; st.innerHTML = ""; $("#mzOut").innerHTML = ""; $("#mzBar").innerHTML = ""; $("#mzNote").textContent = ""; }
+
+// Steps 1-3 for an image we are about to send. Returns a run; call run.finish(response) when the agents answer.
+function mzStart(dataUrl) {
+  mz.busy = true;
+  const run = {raw: bytesOf(dataUrl), over: false};
+  mzClear();
+  run.ready = (async () => {
+    if (reduceMotion) { $("#mzStage").className = "mz-stage text"; $("#mzLabel").textContent = "Describing scene…"; return; }
+    const blob = await (await fetch(dataUrl)).blob();
+    run.blobUrl = URL.createObjectURL(blob);
+    const img = new Image(); img.src = run.blobUrl; await img.decode();
+    run.img = img;
+    if (run.over) { mzDropImage(run); return; }  // timed out while loading: don't show it, drop it
+    const c = document.createElement("canvas"); c.width = img.naturalWidth; c.height = img.naturalHeight; c.className = "mz-img";
+    c.getContext("2d").drawImage(img, 0, 0);
+    run.canvas = c; $("#mzStage").append(c);
+    $("#mzLabel").textContent = `Raw frame · ${fmtBytes(run.raw)}`;
+    await sleep(600);
+    if (run.over) return;
+    run.scan = document.createElement("div"); run.scan.className = "mz-scan"; $("#mzStage").append(run.scan);
+    $("#mzLabel").textContent = "Describing scene…";
+    await sleep(800);
+  })().catch(() => {});
+  run.timer = setTimeout(() => mzFail(run, "No answer from the Data Minimizer within 20 s"), MZ_TIMEOUT);
+  run.finish = async d => {
+    if (run.over) return;
+    run.over = true; clearTimeout(run.timer);
+    await run.ready;
+    if (run.scan) run.scan.remove();
+    if (run.canvas && !reduceMotion) { $("#mzLabel").textContent = "Removing what we don't need"; await mzPixelate(run); }
+    mzDropImage(run);
+    await mzTextOut(d, {raw: run.raw, image: true});
+  };
+  return run;
+}
+
+async function mzPixelate(run) {
+  const c = run.canvas, g = c.getContext("2d"), t = document.createElement("canvas"), tg = t.getContext("2d");
+  for (const [i, f] of [4, 8, 16, 32].entries()) {
+    t.width = Math.max(1, Math.round(c.width / f)); t.height = Math.max(1, Math.round(c.height / f));
+    tg.drawImage(run.img, 0, 0, t.width, t.height);
+    g.imageSmoothingEnabled = false; g.clearRect(0, 0, c.width, c.height); g.drawImage(t, 0, 0, c.width, c.height);
+    c.style.opacity = String(1 - (i + 1) * 0.22);
+    await sleep(180);
+  }
+  t.width = t.height = 0;
+}
+
+function mzDropImage(run) {  // the page doesn't keep the image either
+  if (run.canvas) { run.canvas.width = run.canvas.height = 0; run.canvas.remove(); run.canvas = null; }
+  if (run.img) { run.img.src = ""; run.img = null; }
+  if (run.blobUrl) { URL.revokeObjectURL(run.blobUrl); run.blobUrl = null; run.revoked = true; }
+}
+
+function mzFail(run, why) {
+  if (run.over) return;
+  run.over = true; clearTimeout(run.timer);
+  mzDropImage(run);
+  mzClear(); $("#mzStage").className = "mz-stage text";
+  $("#mzStage").textContent = why;
+  $("#mzLabel").textContent = run.revoked ? "Image deleted from this page too" : "";
+  mz.busy = false;
+}
+
+function captionOf(d) {
+  const s = d.summary || "";
+  return /no vision model/.test(s) ? null : s;
+}
+
+async function typeText(el, text) {
+  if (reduceMotion) { el.textContent = text; return; }
+  el.classList.add("typing");
+  const step = Math.max(6, Math.min(22, 1100 / Math.max(text.length, 1)));
+  for (let i = 1; i <= text.length; i++) { el.textContent = text.slice(0, i); await sleep(step); }
+  el.classList.remove("typing");
+}
+
+function structuredView(s) {  // place, people count, objects, time: straight from the minimizer's JSON
+  s = s || {};
+  const v = {place: s.place ?? null, people: Array.isArray(s.people) ? s.people.length : (s.people ?? 0),
+             objects: s.objects || [], time: s.time ?? null};
+  if (s.watch_items) v.watch_items = s.watch_items.map(w => `${w.item}: ${w.state.replace(/_/g, " ")}${w.location ? " (" + w.location + ")" : ""}`);
+  return "{\n" + Object.entries(v).map(([k, x]) => `  "${k}": ${JSON.stringify(x)}`).join(",\n") + "\n}";
+}
+
+function eventText(e) {
+  const what = e.status === "left_view" ? "out of view" : e.status === "put_away" ? "put away"
+             : e.status === "placed" ? (e.location || "placed") : e.status.replace(/_/g, " ");
+  return `${e.item} → ${what}`;
+}
+
+// Steps 4-6. Text-only scenes (fallback) start here, labelled "Scene described in text".
+async function mzTextOut(d, {raw = 0, image = false} = {}) {
+  mz.busy = true;
+  const st = $("#mzStage"); st.className = "mz-stage text"; st.innerHTML = "";
+  $("#mzOut").innerHTML = ""; $("#mzBar").innerHTML = "";
+  $("#mzLabel").textContent = image ? "What the Data Minimizer kept" : "Scene described in text";
+  const cap = document.createElement("div"); cap.className = "mz-caption"; st.append(cap);
+  const caption = captionOf(d);
+  if (caption) await typeText(cap, caption);
+  else { cap.classList.add("off"); cap.textContent = "Not described: vision model not configured"; }
+  const pre = document.createElement("pre"); pre.className = "mz-json"; pre.textContent = structuredView(d.structured);
+  st.append(pre);
+  (d.object_events || []).forEach(e => {
+    const b = document.createElement("span"); b.className = "mz-ev"; b.textContent = eventText(e); b.title = "from " + (e.source || "Data Minimizer");
+    st.append(b);
+  });
+  // result bar: sizes and badges only from the minimizer's report
+  const rep = d.report || "";
+  const m = rep.match(/([\d.]+ (?:MB|KB|bytes)) raw → ([\d.]+ (?:MB|KB|bytes)) stored(?: \((\d+)x smaller\))?/);
+  const rawB = m ? parseBytes(m[1]) : raw, stored = storedOf(rep);
+  const count = document.createElement("div"); count.className = "mz-count"; $("#mzBar").append(count);
+  if (rawB > stored && stored) {
+    const ratio = m && m[3] ? m[3] : Math.round(rawB / stored);
+    const frames = reduceMotion ? 1 : 24;
+    for (let i = 1; i <= frames; i++) {
+      const v = Math.round(rawB - (rawB - stored) * (1 - Math.pow(1 - i / frames, 3)));
+      count.innerHTML = `<s></s> → <span></span>`;
+      count.querySelector("s").textContent = fmtBytes(rawB);
+      count.querySelector("span").textContent = `${fmtBytes(v)}${i === frames ? ` · ${ratio}x smaller` : ""}`;
+      if (frames > 1) await sleep(28);
+    }
+  } else if (stored) {
+    count.textContent = `${fmtBytes(stored)} stored`;
+  }
+  const badges = document.createElement("div"); badges.className = "checks";
+  const masked = (rep.match(/(\d+) private detail/) || [])[1];
+  [/faces not stored/.test(rep) ? "Faces not stored" : null,
+   masked != null ? `${masked} private detail${masked === "1" ? "" : "s"} masked` : null,
+   /Raw data discarded/.test(rep) ? (image ? "Raw image deleted ✓" : "Raw text discarded ✓") : null]
+    .filter(Boolean).forEach(t => { const s = document.createElement("span"); s.textContent = t; badges.append(s); });
+  $("#mzBar").append(badges);
+  if (image) $("#mzNote").textContent = "Image deleted from this page too ✓";
+  mzHistory(caption || "(not described)", count.textContent, pre.textContent);
+  mz.busy = false;
+}
+
+function mzHistory(caption, size, json) {
+  mz.history.unshift({t: new Date().toLocaleTimeString("en-US", {hour: "numeric", minute: "2-digit", second: "2-digit"}), caption, size, json});
+  mz.history = mz.history.slice(0, 4);  // the newest is on the card; keep the 3 before it as rows
+  const box = $("#mzHist"); box.innerHTML = "";
+  mz.history.slice(1).forEach(h => {
+    const det = document.createElement("details");
+    const sum = document.createElement("summary"); sum.textContent = `${h.t} · ${h.caption} · ${h.size}`;
+    const pre = document.createElement("pre"); pre.textContent = h.json;
+    det.append(sum, pre); box.append(det);
+  });
 }
 
 /* ---------- controls ---------- */
@@ -681,6 +892,17 @@ $("#togglePanel").onclick = () => {
   try { localStorage.setItem("memento-panel", panelOn() ? "on" : "off"); } catch (e) {}
 };
 try { if (localStorage.getItem("memento-panel") === "off") { document.body.classList.add("hide-panel"); $("#togglePanel").classList.remove("on"); } } catch (e) {}
+function setMzOverlay(on) {  // move the same card into a large overlay for the stage, and back
+  const card = $("#mzCard"), ov = $("#mzOverlay");
+  if (on) ov.append(card); else $("#panel").prepend(card);
+  ov.classList.toggle("show", on);
+  $("#toggleMz").classList.toggle("on", on);
+  $("#toggleMz").textContent = on ? "Hide minimizer" : "Show minimizer";
+}
+$("#toggleMz").onclick = () => setMzOverlay(!$("#mzOverlay").classList.contains("show"));
+$("#mzClose").onclick = () => setMzOverlay(false);
+$("#mzOverlay").onclick = e => { if (e.target.id === "mzOverlay") setMzOverlay(false); };
+document.addEventListener("keydown", e => { if (e.key === "Escape" && $("#mzOverlay").classList.contains("show")) setMzOverlay(false); });
 $("#toggleDrawer").onclick = () => { $("#drawer").classList.toggle("open"); $("#toggleDrawer").classList.toggle("on"); };
 $("#closeDrawer").onclick = () => { $("#drawer").classList.remove("open"); $("#toggleDrawer").classList.remove("on"); };
 SCRIPT.forEach(([line, note]) => {
@@ -699,7 +921,8 @@ $("#resetBtn").onclick = async () => {
   $("#path").innerHTML = '<li class="empty" style="display:block">Send a message to see the agents work.</li>';
   $("#meta").textContent = "";
   $("#steps").innerHTML = '<li class="empty" style="background:none;border:0;padding:0">Ask a question to see how Memento searches its memory.</li>';
-  $("#mini").innerHTML = '<div class="empty">Start watching (📷) to see camera frames shrink to a few bytes.</div>';
+  mz.history = []; $("#mzHist").innerHTML = "";
+  mzEmpty("Start watching (📷) or snap a photo to see a frame turn into text.");
   document.querySelectorAll(".pill").forEach(p => p.classList.remove("lit", "now", "wait"));
 };
 $("#sendBtn").onclick = () => send(input.value);

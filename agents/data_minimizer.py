@@ -17,22 +17,25 @@ agent = Agent(name="data_minimizer", seed=config.seed("minimizer"), port=config.
 LLM = config.llm if config.LLM_API_KEY else None
 
 
-VISION_PROMPT = ("You are the eyes of a memory aid for someone with short-term memory loss. "
-                 "Describe this camera frame in ONE short factual sentence: what the person is doing and what happens "
-                 "to any ID card, wallet, keys, phone, pills or glasses (e.g. 'puts ID card into back pocket'). "
-                 "No names, never read numbers or text from documents or screens.\n"
-                 "Then on a second line write 'Visible: ' and a comma-separated list of the items from this list that "
-                 "are clearly visible right now: id card, wallet, keys, phone, pills, glasses. Write 'Visible: none' "
-                 "if none are.")
+VISION_PROMPT = """You are the eyes of a memory aid for someone with short-term memory loss.
+Look at this single camera frame and reply with ONLY this JSON object:
+{"caption": "<one short factual sentence: what the person is doing, and what happens to any ID card, keys, wallet, phone, pills or glasses>",
+ "objects": ["<notable objects in view>"],
+ "watch_items": [{"item": "ID|keys|wallet|phone|pills|glasses", "state": "in_hand|visible|put_away|out_of_view", "location": "<where it is or was put, e.g. back pocket, table; null if unknown>"}]}
+Rules: list a watch item only if it is in this frame or you can see it being put away. "put_away" = being put into a
+pocket/bag/drawer in this frame. Use the exact item names given. No names of people. Never read out numbers or text
+from cards, documents or screens. If unsure, leave it out."""
 
 
 def vision(image_url: str):
+    """Real vision model only (VISION_MODEL + key in .env). Returns its JSON text, or None."""
     if not config.vision_ready():
         return None
     return config.llm([{"role": "user", "content": [
         {"type": "text", "text": VISION_PROMPT},
         {"type": "image_url", "image_url": {"url": image_url, "detail": "low"}}]}],
-        model=config.VISION_MODEL, max_tokens=120, api_key=config.VISION_API_KEY, base_url=config.VISION_BASE_URL)
+        model=config.VISION_MODEL, max_tokens=220, api_key=config.VISION_API_KEY, base_url=config.VISION_BASE_URL,
+        temperature=0, json_mode=True)
 
 
 @agent.on_message(MinimizeRequest)

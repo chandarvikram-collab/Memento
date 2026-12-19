@@ -73,21 +73,37 @@ start_demo.bat       # 2) the page server on port 3000; opens the browser   (or:
   Your next message answers them.
 - **Viewing as User / Caregiver / Friend:** sends `caregiver: …` / `friend: …` so you can show the Access Guard
   denying a friend.
-- **Behind the scenes:** shows the agent path lighting up in order, Agentic Search's reasoning steps, and the Data
-  Minimizer's privacy report (raw size → stored size, raw image deleted). The "Behind the scenes" button hides it.
+- **Behind the scenes:** shows the agent path lighting up in order and Agentic Search's reasoning steps. The
+  "Behind the scenes" button hides it.
+- **Data Minimizer at work** (top of the panel; **Show minimizer** makes it a large overlay for the stage) plays
+  once for each frame sent, using only the minimizer's real response:
+  1. the raw frame with its real JPEG size
+  2. a scan line while the agents describe it (gives up after 20 s)
+  3. the frame pixelates away
+  4. the caption is typed out, then the structured JSON, with watch-list events highlighted ("ID → out of view")
+  5. a size counter runs from raw to stored bytes, with only the badges the report supports
+  6. the image is removed from the page and its blob URL revoked
+  
+  A text scene starts at step 4 ("Scene described in text"). With reduced motion on, it shows the result directly.
+  The last 3 results stay as text-only rows.
 - **📷 Watch mode:** the camera button starts and stops a live preview, with a red "● Watching" dot and a timer.
   - Every 3 s the page grabs a frame (≤512 px JPEG, q 0.6). It sends the frame only if the scene changed: the mean
     pixel difference on a 32×32 grayscale copy must be ≥ 6. Tune this with `/?diff=4`.
-  - Only one frame is in flight at a time. Frames go Router → Data Minimizer, which describes them and lists the
-    watch-list items in view (ID, keys, wallet, phone, pills, glasses).
-  - The Router remembers what was in view. When an item disappears, Memory Store asks "where did you just put your
-    ID?" The question appears as a yellow bubble and is spoken aloud.
-  - Frames get no chat bubbles. A live log in the panel shows totals: frames seen and sent, raw MB → stored KB,
-    images kept: 0.
+  - Only one frame is in flight at a time. The Data Minimizer asks the vision model for strict JSON at
+    temperature 0: `{"caption", "objects", "watch_items": [{"item": "ID|keys|wallet|phone|pills|glasses",
+    "state": "in_hand|visible|put_away|out_of_view", "location"}]}`.
+  - The Router tracks `watch_items` across frames. An item that was visible and is now out of view with no
+    location makes Memory Store ask "Quick check: where did you just put your ID?" (rate-limited). The question is
+    a yellow bubble and is spoken aloud. If the model saw where it went ("table"), Memento stores the location
+    instead. Camera frames never count as the answer to a question.
+  - Frames get no chat bubbles. The panel log adds a row only when the caption changes; repeats show as "no change
+    ×N". The "In view" chips come from `watch_items`. Totals show frames seen / sent / no change, raw → stored,
+    and images kept: 0.
   - Watching stops after 3 minutes or when the tab is hidden. "Snap one photo" sends a single frame to the chat.
-  - Vision needs `VISION_API_KEY` (e.g. an OpenAI key) and `VISION_MODEL=gpt-4o-mini` in `.env`, then a restart
-    of the agents and the demo server. Without them, frames still get a privacy report, the panel says
-    "Vision model not configured", and a prefilled text box lets you describe the scene.
+  - **Real vision model only.** Set `VISION_MODEL=gpt-4o-mini` plus a key, then restart the agents and the demo
+    server. The key is `VISION_API_KEY`, which keeps the text LLM off, or `LLM_API_KEY`. An `sk-…` key goes to
+    OpenAI for vision automatically. Without a key nothing is sent: the panel says "Vision model not configured:
+    frames are not being described", and a prefilled text box lets you narrate the scene.
 - **Demo script** drawer: one click per demo line, in case the mic fails on stage. **↺ Start fresh** clears
   Memento's memory before a run.
 

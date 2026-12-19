@@ -13,6 +13,45 @@ LOCATION = r"\b(?:on|in|into|under|inside|next to|by) (?:the |his |her |their |m
 PLACES = ["kitchen", "living room", "bedroom", "bathroom", "office", "car", "street", "hallway", "hackathon", "table"]
 
 
+WATCH_ITEMS = {"id": "ID", "id card": "ID", "card": "ID", "keys": "keys", "key": "keys", "wallet": "wallet",
+               "phone": "phone", "pills": "pills", "pill": "pills", "pill bottle": "pills", "glasses": "glasses"}
+STATES = {"in_hand", "visible", "put_away", "out_of_view"}
+
+
+def _location(loc) -> str | None:
+    """'back pocket' -> 'in your back pocket', 'table' -> 'on the table' (so Memory Store reads naturally)."""
+    if not loc or not isinstance(loc, str) or loc.strip().lower() in ("null", "none", "unknown", ""):
+        return None
+    loc = redact(loc.strip(" ."))[0][:60]
+    if re.match(r"^(in|on|at|under|inside|into|next to|by|behind)\b", loc, re.I):
+        return re.sub(r"^into\b", "in", loc, flags=re.I)
+    if re.search(r"pocket|bag|purse|jacket|coat|backpack|wallet|hand", loc, re.I):
+        return "in your " + re.sub(r"^(his|her|their|my|the)\s+", "", loc, flags=re.I)
+    if re.search(r"table|desk|counter|shelf|bed|floor|chair|sofa|couch", loc, re.I):
+        return "on the " + re.sub(r"^(the|a)\s+", "", loc, flags=re.I)
+    return "in the " + re.sub(r"^(the|a)\s+", "", loc, flags=re.I)
+
+
+def _vision_json(raw: str) -> dict | None:
+    """Parse the vision model's strict-JSON reply; None if it isn't valid JSON with a caption."""
+    try:
+        d = json.loads(re.sub(r"^```(?:json)?\s*|\s*```$", "", raw.strip()))
+    except (ValueError, TypeError):
+        return None
+    if not isinstance(d, dict) or not isinstance(d.get("caption"), str):
+        return None
+    items = []
+    for wi in d.get("watch_items") or []:
+        if not isinstance(wi, dict):
+            continue
+        item = WATCH_ITEMS.get(str(wi.get("item", "")).strip().lower())
+        state = str(wi.get("state", "")).strip().lower()
+        if item and state in STATES and item not in [i["item"] for i in items]:
+            items.append({"item": item, "state": state, "location": _location(wi.get("location"))})
+    objects = [redact(str(o))[0][:40] for o in (d.get("objects") or []) if isinstance(o, (str, int))][:12]
+    return {"caption": d["caption"].strip()[:240], "objects": objects, "watch_items": items}
+
+
 def _llm_vision(image_url: str, llm_vision) -> str | None:
     if not llm_vision:
         return None
@@ -32,22 +71,25 @@ def minimize(text: str | None = None, image_url: str | None = None, detail: str 
         description = described or description or "image received (no vision model configured)"
     raw_bytes = raw_bytes or len((text or "").encode())
 
-    # A vision model may add "Visible: id card, keys" (what is in view right now) after its sentence.
-    visible = None
-    vm = re.search(r"^\s*\**visible\**\s*:\s*(.*)$", description, re.I | re.M)
-    if vm:
-        visible = [v.strip(" .*").lower() for v in vm.group(1).split(",")]
-        visible = [v for v in visible if v and v not in ("none", "nothing", "n/a")]
-        description = (description[:vm.start()] + description[vm.end():]).strip()
+    # A vision model replies with strict JSON: {"caption", "objects", "watch_items": [{item, state, location}]}
+    vj = _vision_json(description) if image_url else None
+    if vj:
+        description = vj["caption"]
 
     t = description.lower()
     objects = [o for o in OBJECTS if re.search(rf"\b{re.escape(o)}\b", t)]
     objects = [o for o in objects if not any(o != b and o in b for b in objects)]  # keep "id card" over "card"
     people = re.findall(r"\b([A-Z][a-z]+)\b(?= (?:is|hands|gives|says|holds|walks|talks))", description)
-    place = next((p for p in PLACES if p in t), None)
+    place = next((p for p in PLACES if re.search(rf"\b{re.escape(p)}\b", t)), None)
 
     object_events = []
-    for o in objects:
+    if vj:  # events come from the model's watch_items; "out of view" is decided across frames by the Router
+        for wi in vj["watch_items"]:
+            if wi["state"] in ("put_away", "out_of_view") and wi["location"]:
+                object_events.append({"item": wi["item"], "status": "placed", "location": wi["location"]})
+            elif wi["state"] == "put_away":
+                object_events.append({"item": wi["item"], "status": "put_away", "location": None})
+    for o in ([] if vj else objects):
         seg = t[t.find(o):]
         placed = re.search(r"(?:puts?|placed?|places|left|leaves|sets?)\s+(?:\w+\s+)?(?:" + re.escape(o) + r"\s+)?(on|in|under|inside)\s+(?:the |a )?([a-z]+(?: [a-z]+)?)", t[max(0, t.find(o) - 40):])
         if placed and "pocket" not in placed.group(2) and placed.start() >= 0 and o in t[max(0, t.find(o) - 40):][:placed.end()]:
@@ -74,8 +116,10 @@ def minimize(text: str | None = None, image_url: str | None = None, detail: str 
         summary = clean if detail != "minimal" else ", ".join(objects) or "scene"
     summary = summary[:240]
 
-    structured = {"place": place, "people": people, "objects": objects if visible is None else visible,
+    structured = {"place": place, "people": people, "objects": vj["objects"] if vj else objects,
                   "time": datetime.now().strftime("%H:%M")}
+    if vj:
+        structured["watch_items"] = vj["watch_items"]
     if detail == "detailed":
         structured["actions"] = re.findall(r"\b(\w+s)\b (?:the |a |an |his |her )?(?:id|wallet|keys|phone|pills|card)", t)
     out_bytes = len(json.dumps({"summary": summary, "structured": structured, "object_events": object_events}).encode())

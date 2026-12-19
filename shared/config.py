@@ -40,17 +40,18 @@ LLM_API_KEY = os.getenv("LLM_API_KEY", "")
 LLM_BASE_URL = os.getenv("LLM_BASE_URL", "https://api.asi1.ai/v1")
 LLM_MODEL = os.getenv("LLM_MODEL", "asi1-mini")
 VISION_MODEL = os.getenv("VISION_MODEL", "")  # e.g. gpt-4o-mini via OpenAI; empty = no image support
-# Vision can use its own key/provider, so adding e.g. an OpenAI key for images doesn't switch the text LLM on.
+# Vision = a real vision model only: VISION_MODEL + a key. The key is VISION_API_KEY if set (keeps the text LLM
+# off), otherwise LLM_API_KEY. An OpenAI-style key ("sk-...") goes to OpenAI unless VISION_BASE_URL says otherwise.
 VISION_API_KEY = os.getenv("VISION_API_KEY", "") or LLM_API_KEY
 VISION_BASE_URL = os.getenv("VISION_BASE_URL", "") or (
-    "https://api.openai.com/v1" if os.getenv("VISION_API_KEY") else LLM_BASE_URL)
+    "https://api.openai.com/v1" if (os.getenv("VISION_API_KEY") or VISION_API_KEY.startswith("sk-")) else LLM_BASE_URL)
 
 
 def vision_ready() -> bool:
     return bool(VISION_API_KEY and VISION_MODEL)
 
 
-def llm(messages, model=None, max_tokens=300, api_key=None, base_url=None):
+def llm(messages, model=None, max_tokens=300, api_key=None, base_url=None, temperature=0.2, json_mode=False):
     """Return the LLM's text, or None if no key is set or the call fails.
     Every agent works without an LLM using rule-based fallbacks."""
     if not (api_key or LLM_API_KEY):
@@ -58,8 +59,9 @@ def llm(messages, model=None, max_tokens=300, api_key=None, base_url=None):
     try:
         from openai import OpenAI
         client = OpenAI(api_key=api_key or LLM_API_KEY, base_url=base_url or LLM_BASE_URL, timeout=20)
+        extra = {"response_format": {"type": "json_object"}} if json_mode else {}
         r = client.chat.completions.create(
-            model=model or LLM_MODEL, messages=messages, max_tokens=max_tokens, temperature=0.2
+            model=model or LLM_MODEL, messages=messages, max_tokens=max_tokens, temperature=temperature, **extra
         )
         return (r.choices[0].message.content or "").strip()
     except Exception as e:  # never crash an agent because the LLM is down
