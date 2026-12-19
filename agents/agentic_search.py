@@ -2,6 +2,8 @@
 import sys, pathlib; sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 from uuid import uuid4
 
+import asyncio
+
 from uagents import Agent, Context
 
 from core.memory import MemoryBook
@@ -32,7 +34,7 @@ async def on_snapshot(ctx: Context, sender: str, msg: Snapshot):
         return
     kind, reply_to, question, orig_id = job
     book = MemoryBook({"events": msg.events, "identity": msg.identity})
-    r = answer(book, question, LLM)
+    r = await asyncio.to_thread(answer, book, question, LLM, config.parse_json)
     for s in r["steps"]:
         ctx.logger.info(f"[search] {s}")
     if kind == "agent":

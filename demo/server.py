@@ -24,6 +24,7 @@ app = FastAPI(title="Memento demo")
 class ChatIn(BaseModel):
     text: str = ""
     role: str = "user"
+    answer_to: str | None = None  # id of the question the page is showing
 
 
 class SceneIn(BaseModel):
@@ -57,7 +58,7 @@ def cfg():
 
 @app.post("/api/chat")
 async def chat(req: ChatIn):
-    return await router({"text": req.text, "role": req.role})
+    return await router({"text": req.text, "role": req.role, "answer_to": req.answer_to})
 
 
 @app.post("/api/reset")

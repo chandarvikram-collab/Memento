@@ -46,24 +46,65 @@ VISION_API_KEY = os.getenv("VISION_API_KEY", "") or LLM_API_KEY
 if LLM_API_KEY.startswith("sk-") and "asi1.ai" in LLM_BASE_URL and not os.getenv("VISION_API_KEY"):
     # An OpenAI key with the ASI:One URL: every text call would fail. Use the key for vision only;
     # the text features stay rule-based (set LLM_BASE_URL + LLM_MODEL for OpenAI to use it for text too).
-    print("[config] LLM_API_KEY is an OpenAI-style key but LLM_BASE_URL is ASI:One -> using it for vision only")
+    print("[config] LLM_API_KEY is an OpenAI-style key but LLM_BASE_URL is ASI:One -> using it for vision "
+          "and the small JSON parsers (PARSE_MODEL); other text features stay rule-based")
     LLM_API_KEY = ""
 VISION_BASE_URL = os.getenv("VISION_BASE_URL", "") or (
     "https://api.openai.com/v1" if (os.getenv("VISION_API_KEY") or VISION_API_KEY.startswith("sk-")) else LLM_BASE_URL)
+
+
+# Small strict-JSON parsers (clarify answers, item moves, question understanding). They use the text LLM if it is
+# on, otherwise an OpenAI key from LLM_API_KEY/VISION_API_KEY with PARSE_MODEL. Rule-based code is the fallback.
+if LLM_API_KEY:
+    PARSE_KEY, PARSE_BASE_URL, PARSE_MODEL = LLM_API_KEY, LLM_BASE_URL, os.getenv("PARSE_MODEL", "") or LLM_MODEL
+elif VISION_API_KEY.startswith("sk-") or os.getenv("PARSE_MODEL"):
+    PARSE_KEY, PARSE_BASE_URL = VISION_API_KEY, VISION_BASE_URL
+    PARSE_MODEL = os.getenv("PARSE_MODEL", "") or "gpt-4o-mini"
+else:
+    PARSE_KEY = PARSE_BASE_URL = PARSE_MODEL = ""
+if os.getenv("PARSE_LLM", "true").lower() == "false":
+    PARSE_KEY = ""
+PARSE_TIMEOUT = float(os.getenv("PARSE_TIMEOUT", "6"))
+
+
+def parse_json(system: str, user: str, max_tokens: int = 120):
+    """Ask the LLM for one strict JSON object (temperature 0, short timeout). Returns a dict, or None
+    (no key, timeout, bad JSON): the caller then uses its rule-based fallback."""
+    if not PARSE_KEY:
+        return None
+    import json
+    out = llm([{"role": "system", "content": system}, {"role": "user", "content": user}], model=PARSE_MODEL,
+              max_tokens=max_tokens, api_key=PARSE_KEY, base_url=PARSE_BASE_URL, temperature=0, json_mode=True,
+              timeout=PARSE_TIMEOUT)
+    try:
+        d = json.loads(out) if out else None
+    except ValueError:
+        return None
+    return d if isinstance(d, dict) else None
+
+
+def parse_llm(messages, max_tokens: int = 5):
+    """Plain-text answer from the parser model (temperature 0, short timeout), e.g. a one-word intent. None on failure."""
+    if not PARSE_KEY:
+        return None
+    return llm(messages, model=PARSE_MODEL, max_tokens=max_tokens, api_key=PARSE_KEY, base_url=PARSE_BASE_URL,
+               temperature=0, timeout=PARSE_TIMEOUT)
 
 
 def vision_ready() -> bool:
     return bool(VISION_API_KEY and VISION_MODEL)
 
 
-def llm(messages, model=None, max_tokens=300, api_key=None, base_url=None, temperature=0.2, json_mode=False):
+def llm(messages, model=None, max_tokens=300, api_key=None, base_url=None, temperature=0.2, json_mode=False,
+        timeout=20):
     """Return the LLM's text, or None if no key is set or the call fails.
     Every agent works without an LLM using rule-based fallbacks."""
     if not (api_key or LLM_API_KEY):
         return None
     try:
         from openai import OpenAI
-        client = OpenAI(api_key=api_key or LLM_API_KEY, base_url=base_url or LLM_BASE_URL, timeout=20)
+        client = OpenAI(api_key=api_key or LLM_API_KEY, base_url=base_url or LLM_BASE_URL, timeout=timeout,
+                        max_retries=0 if timeout < 10 else 2)
         extra = {"response_format": {"type": "json_object"}} if json_mode else {}
         r = client.chat.completions.create(
             model=model or LLM_MODEL, messages=messages, max_tokens=max_tokens, temperature=temperature, **extra

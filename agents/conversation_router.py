@@ -24,10 +24,12 @@ agent = Agent(name="conversation_router", seed=config.seed("router"), port=confi
 MEMORY, SEARCH, GUARD, MINIMIZER = (config.address(n) for n in ("memory", "search", "guard", "minimizer"))
 NAMES = {MEMORY: "Memory Store", SEARCH: "Agentic Search", GUARD: "Access Guard", MINIMIZER: "Data Minimizer"}
 LLM = config.llm if config.LLM_API_KEY else None
+INTENT_LLM = config.parse_llm if config.PARSE_KEY else LLM  # one-word intent, temperature 0; rules as fallback
 
 jobs = {}           # request_id -> {"user": addr, "role": str, "question": str, ...}
-clarify = {}        # user addr -> item waiting for an answer (one question at a time)
+clarify = {}        # user addr -> {"item", "qid", "question"}: the ONE question currently shown and pending
 clarify_queue = {}  # user addr -> [(item, question)] asked after the current one is answered
+NOT_ANSWERS = {"question", "scene", "admin", "smalltalk"}  # these never count as an answer to a pending question
 last_user = {"addr": None}
 cache = AnswerCache()
 
@@ -119,24 +121,28 @@ async def reply(ctx: Context, user: str, text: str, end: bool = True):
     await ctx.send(user, make_reply(text, end=end))
 
 
-async def on_chat(ctx: Context, sender: str, text: str):
+async def on_chat(ctx: Context, sender: str, text: str, answer_to: str = None):
     last_user["addr"] = sender
     role, msg = split_role(text)
 
-    # 1) Answer to a clarification question we asked (uncertainty resolution)
-    # (camera frames and scene descriptions are never an answer, only what the user says)
-    if role == "user" and sender in clarify and not re.match(r"^\s*(\[scene\]|scene:|\[image\])", msg, re.I):
-        item = clarify.pop(sender)
-        rid = new_job(user=sender, confirm=True)  # when Memory Store acks, ask the next queued question
-        await send(ctx, MEMORY, ConfirmEvent(request_id=rid, item=item, answer=msg), sender,
-                   f"confirm where the {item} is")
-        cache.clear()
-        return None
-
-    intent = classify(msg, LLM)
+    # Classify first: a question ("what's on the table?") is never taken as the answer to a pending question.
+    intent = await asyncio.to_thread(classify, msg, INTENT_LLM)
     ctx.logger.info(f"[router] role={role} intent={intent}: {msg[:160]}")
     if sender == DEMO_USER:
         demo["trace"][0]["detail"] = f"intent: {intent}, role: {role}"
+
+    # Answer to the pending clarification question (uncertainty resolution). The page sends back the id of
+    # the question it showed; a stale id means the message isn't an answer to the current question.
+    slot = clarify.get(sender)
+    if role == "user" and slot and intent not in NOT_ANSWERS and answer_to in (None, slot["qid"]):
+        clarify.pop(sender)
+        rid = new_job(user=sender, confirm=True)  # when Memory Store acks, ask the next queued question
+        if sender == DEMO_USER:
+            demo["trace"][0]["detail"] = f"answer to question {slot['qid']} ({slot['item']})"
+        await send(ctx, MEMORY, ConfirmEvent(request_id=rid, item=slot["item"], answer=msg), sender,
+                   f"confirm where the {slot['item']} is")
+        cache.clear()
+        return None
 
     if intent == "smalltalk":
         return SMALLTALK
@@ -186,6 +192,11 @@ async def on_chat(ctx: Context, sender: str, text: str):
 @agent.on_message(EventAck)
 async def on_ack(ctx: Context, sender: str, msg: EventAck):
     job = jobs.pop(msg.request_id, None)
+    if job and job.get("obj") and msg.message.startswith("clarify|"):
+        # Memory Store lost track of an item: the question rides on the ack, so it can't arrive late
+        _, item, question = (msg.message.split("|", 2) + ["", ""])[:3]
+        await ask(ctx, job["user"], item, question)
+        return
     if job and msg.message:
         await reply(ctx, job["user"], msg.message)
     if job and job.get("confirm"):
@@ -193,11 +204,23 @@ async def on_ack(ctx: Context, sender: str, msg: EventAck):
 
 
 async def ask(ctx: Context, user: str, item: str, question: str):
-    clarify[user] = item
+    """Show a question and make it THE pending one. A new question replaces the slot; an unanswered older
+    question about another item goes back to the front of the queue (asked again after this one)."""
+    old = clarify.get(user)
+    if old and canon_item(old["item"]) == canon_item(item):
+        old["question"] = question  # same item again: keep one slot, same id
+        qid = old["qid"]
+    else:
+        if old:
+            clarify_queue.setdefault(user, []).insert(0, (old["item"], old["question"]))
+        qid = uuid4().hex[:8]
+        clarify[user] = {"item": item, "qid": qid, "question": question}
+    q = clarify_queue.get(user) or []
+    clarify_queue[user] = [x for x in q if canon_item(x[0]) != canon_item(item)]
     if user == DEMO_USER:
         hop("Memory Store", f"lost track of {item} → ask now")
         if demo["id"]:
-            demo["question"] = question
+            demo["question"], demo["question_id"] = question, qid
         return
     await ctx.send(user, make_reply(question, end=False))
 
@@ -271,7 +294,7 @@ async def on_minimized(ctx: Context, sender: str, msg: MinimizeResult):
     for oe in events:
         if job["user"] == DEMO_USER:
             demo["events_sent"] = True
-        rid = new_job(user=job["user"])
+        rid = new_job(user=job["user"], obj=True)
         await send(ctx, MEMORY, AddEvent(request_id=rid, event_type="object_event", source="scene",
                                          text=f"{oe['item']}|{oe['status']}|{oe.get('location') or ''}"),
                    job["user"], f"track {oe['item']}: {oe['status'].replace('_', ' ')}")
@@ -279,18 +302,10 @@ async def on_minimized(ctx: Context, sender: str, msg: MinimizeResult):
 
 @agent.on_message(ClarifyRequest)
 async def on_clarify(ctx: Context, sender: str, msg: ClarifyRequest):
+    # Our own Memory Store puts questions on the EventAck; this path is for other memory stores.
     user = last_user["addr"]
-    if not user:
-        return
-    key = canon_item(msg.item)
-    queued = clarify_queue.setdefault(user, [])
-    if user in clarify:  # already waiting for an answer: queue it (once per item)
-        if canon_item(clarify[user]) != key and all(canon_item(i) != key for i, _ in queued):
-            queued.append((msg.item, msg.question))
-            if user == DEMO_USER:
-                hop("Router", f"{msg.item} question queued (one question at a time)")
-        return
-    await ask(ctx, user, msg.item, msg.question)
+    if user:
+        await ask(ctx, user, msg.item, msg.question)
 
 
 @agent.on_message(Snapshot)
@@ -313,12 +328,15 @@ class ChatIn(Model):
     role: str = "user"              # user | caregiver | friend | family | guardian
     image: Optional[str] = None     # data:image/jpeg;base64,... from the camera
     watch: Optional[str] = None     # watch-mode session id: a live camera frame (no chat reply, track objects)
+    answer_to: Optional[str] = None  # id of the question the page is showing (sent back with the answer)
 
 
 class ChatOut(Model):
     reply: str
     question: Optional[str] = None  # clarifying question Memento asks right now
+    question_id: Optional[str] = None  # id of that question (the page sends it back with the answer)
     pending_question: Optional[str] = None  # item Memento is still waiting to hear about
+    pending_question_id: Optional[str] = None  # id of the pending question (None = nothing pending)
     trace: list = []
     steps: list = []
     report: Optional[str] = None
@@ -336,7 +354,8 @@ class ChatOut(Model):
 async def rest_chat(ctx: Context, req: ChatIn) -> ChatOut:
     async with demo_lock:  # one demo request at a time keeps the collected trace clean
         t0 = time.time()
-        demo.update(id=str(uuid4()), replies=[], question=None, trace=[{"agent": "Router", "detail": ""}],
+        demo.update(id=str(uuid4()), replies=[], question=None, question_id=None,
+                    trace=[{"agent": "Router", "detail": ""}],
                     steps=[], report=None, summary=None, watch=req.watch if req.image else None, objects=[],
                     events_sent=False, structured=None, object_events=[])
         text = req.text.strip()
@@ -347,7 +366,7 @@ async def rest_chat(ctx: Context, req: ChatIn) -> ChatOut:
         is_scene = text.lower().startswith(("[scene]", "scene:", "[image]"))
         timed_out = False
         try:
-            direct = await on_chat(ctx, DEMO_USER, text)
+            direct = await on_chat(ctx, DEMO_USER, text, req.answer_to)
             if direct:
                 demo["replies"].append(direct)
             # wait until every job this request started has finished (or time runs out)
@@ -356,15 +375,15 @@ async def rest_chat(ctx: Context, req: ChatIn) -> ChatOut:
                     timed_out = True
                     break
                 await asyncio.sleep(0.1)
-            if is_scene and not timed_out and not demo["question"] and demo.get("events_sent"):
-                await asyncio.sleep(1.0)  # a clarifying question may still be on its way
         except Exception as e:  # never break the page
             ctx.logger.exception(f"[demo] {e}")
             demo["replies"].append("Sorry, something went wrong on my side. Please try again.")
         hop("Router", "reply to user")
         out = "\n\n".join(r for r in demo["replies"] if r) or (
             "Still thinking… the other agents are slow right now." if timed_out else "")
-        res = ChatOut(reply=out, question=demo["question"], pending_question=clarify.get(DEMO_USER),
+        slot = clarify.get(DEMO_USER) or {}
+        res = ChatOut(reply=out, question=demo["question"], question_id=demo["question_id"],
+                      pending_question=slot.get("item"), pending_question_id=slot.get("qid"),
                       trace=demo["trace"], steps=demo["steps"], report=demo["report"], summary=demo["summary"],
                       objects=demo["objects"], vision=config.vision_ready(),
                       structured=demo["structured"], object_events=demo["object_events"],

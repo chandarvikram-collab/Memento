@@ -140,6 +140,25 @@ Everything works rule-based with no key. Set `LLM_API_KEY` in `.env` (ASI:One ke
 `LLM_BASE_URL=https://api.openai.com/v1`) for nicer phrasing, LLM-based corrections and query decomposition.
 For real images set `VISION_MODEL` (e.g. `gpt-4o-mini` with OpenAI).
 
+**Natural-language understanding** (`core/understand.py`): with a key, three small parsers ask the LLM for strict JSON
+(temperature 0, 6 s timeout) and fall back to the rule-based parsers otherwise:
+1. **Clarify answers**: "My friend bob has it" → with Bob; "I gave it to my sister" → with Aisha (from identity);
+   "back pocket" → in your back pocket. The raw sentence is never stored as the location.
+2. **Logs that move an item**: "Bob put my phone on the table", "I left my keys in the car", "Aisha took my wallet"
+   → an object-location event that supersedes the old place (history kept, who moved it recorded).
+3. **Question understanding**: "where is the thing I attend calls with" → phone, "my cards" → wallet,
+   "my license" → ID → containment chain. Shown as the first search step ("Understood '…' as: phone").
+   Answers use the latest place and mention the previous one: *"Bob put your phone on the table at 4:36 PM.
+   Before that, Bob had it."*
+4. **Intent first**: every message is classified (LLM one word at temperature 0, then a regex that also knows
+   "wheres", "whats", "whos", "do you know where"). Only a non-question counts as the answer to a pending question.
+   The Router keeps one pending-question slot per user (item + question id); the page sends the id back with the answer.
+5. **Reverse lookup**: "What's on the table?" / "What do I have in my pocket?" lists every item whose latest place
+   matches (fuzzy: "table" matches "on the kitchen table"), with times, and what's inside it.
+
+An OpenAI key in `LLM_API_KEY` with the ASI:One URL is used for vision and these parsers (`PARSE_MODEL`, default
+`gpt-4o-mini`); other text features stay rule-based. `PARSE_LLM=false` turns the parsers off.
+
 ## Plugging in marketplace buys
 
 - Text-to-speech / speech-to-text → wrap the Router's replies / inputs

@@ -125,6 +125,7 @@ class MemoryBook:
         self.watch: list = data.get("watch", list(DEFAULT_WATCH))
         self.last_asked: dict = data.get("last_asked", {})
         self.identity.setdefault("containment", {})  # long-term "X is inside Y" facts the user told us
+        self.ask = None  # optional strict-JSON LLM parser (shared.config.parse_json); rules are the fallback
 
     def to_dict(self) -> dict:
         return {"events": self.events, "identity": self.identity,
@@ -190,6 +191,11 @@ class MemoryBook:
         msg = self.try_identity(text)
         if msg:
             return msg
+        if source != "scene":
+            from core.understand import parse_move
+            mv = parse_move(text, self.identity, self.ask)
+            if mv:
+                return self.move(text, mv, source)
         typ = event_type or guess_type(text)
         if typ == "pill" and re.search(r"\b(took|taken|take)\b", text.lower()):
             recent = [e for e in self.active() if e["type"] == "pill"
@@ -249,16 +255,41 @@ class MemoryBook:
             return re.sub(m.group(1), m.group(2), old, flags=re.I)
         return f"{old} (corrected: {correction.strip()})"
 
+    # ---------------- object locations (each new place supersedes the old one; history is kept) ----------------
+    def _place(self, key: str, text: str, source: str, confidence: str, who=None, **fields) -> dict:
+        old = [e for e in self.active() if e["type"] == "object" and e.get("item") == key]
+        for e in old:
+            e["status"] = "superseded"
+        ev = self.add(text, source, confidence, who, "object", item=key, **fields)
+        if old:
+            ev["corrects"] = max(old, key=lambda e: e["time"])["id"]
+        return ev
+
+    def move(self, text: str, mv: dict, source="user_said") -> str:
+        """A logged message moved an item: 'Bob put my phone on the table', 'Aisha took my wallet'."""
+        key, who, holder, loc = mv["item"], mv.get("who"), mv.get("holder"), mv.get("location")
+        label = item_label(key)
+        cont = container_of(loc)
+        if holder and not loc:
+            content = (f"{who} took your {label}." if who and who == holder else f"Your {label} {be(label)} with {holder}.")
+        elif cont:
+            content = f"{(who + ' put') if who else 'You put'} your {label} in your {cont}."
+        else:
+            content = f"{(who + ' put') if who else 'You put'} your {label} {loc}."
+        fields = {"container": cont} if cont else {"location": loc, "holder": holder}
+        self._place(key, content, source, "high", who or holder, mover=who, **fields)
+        return "Got it. " + content
+
     # ---------------- uncertainty resolution ----------------
     def contain(self, item: str, container: str, relation="in", source="scene", confidence="medium") -> str:
         """Short-term 'X is inside Y' (or 'X was taken out of Y') seen by the camera or confirmed."""
         key, label = canon_item(item), item_label(canon_item(item))
         if relation == "in":
-            self.add(f"Your {label} {be(label)} in your {container}.", source, confidence, None, "object",
-                     item=key, container=container)
+            self._place(key, f"Your {label} {be(label)} in your {container}.", source, confidence,
+                        container=container)
             return f"Got it. Your {label} {be(label)} in your {container}."
-        self.add(f"Your {label} {was(label)} taken out of your {container}.", source, confidence, None, "object",
-                 item=key, container=container, relation="out")
+        self._place(key, f"Your {label} {was(label)} taken out of your {container}.", source, confidence,
+                    container=container, relation="out")
         return f"Noted: your {label} is out of your {container}."
 
     def object_event(self, item: str, status: str, location: str | None) -> str | None:
@@ -273,11 +304,10 @@ class MemoryBook:
             if cont:
                 self.contain(key, cont)
                 return None
-            self.add(f"Your {label} {be(label)} {location}.", "scene", "medium", None, "object", item=key, location=location)
+            self._place(key, f"Your {label} {be(label)} {location}.", "scene", "medium", location=location)
             return None
         if status in ("left_view", "put_away") and key in {canon_item(w) for w in self.watch}:
-            self.add(f"Your {label} went out of view; location unknown.", "scene", "low", None, "object",
-                     item=key, unknown=True)
+            self._place(key, f"Your {label} went out of view; location unknown.", "scene", "low", unknown=True)
             last = self.last_asked.get(key, 0)  # per item: asking about the phone doesn't delay the wallet
             if now() - last >= clarify_cooldown():
                 self.last_asked[key] = now()
@@ -285,58 +315,83 @@ class MemoryBook:
         return None
 
     def confirm(self, item: str, answer: str) -> str:
+        """The user's answer to 'where did you just put your X?'. Parsed into a holder and/or a place
+        ("My friend bob has it" -> with Bob); the raw sentence is never stored as the location."""
+        from core.understand import parse_place
         key = canon_item(item)
         label = item_label(key)
-        loc = answer.strip(" .")
-        loc = re.sub(r"^(i (?:just )?(?:put|placed|left) (?:it|them) |it's |its |it is |they're |they are )", "",
-                     loc, flags=re.I)
-        loc = re.sub(r"\bmy\b", "your", loc, flags=re.I)
-        if not re.match(r"^(in|on|at|under|inside|by|next|behind)\b", loc, re.I):
-            loc = ("in " if loc.lower().startswith(("your ", "the ")) else "in your ") + loc
-        for e in self.active():
-            if e["type"] == "object" and e.get("item", "") == key and e["confidence"] == "low":
-                e["status"] = "superseded"
+        p = parse_place(answer, label, self.identity, self.ask)
+        holder, loc = p["holder"], p["location"]
         cont = container_of(loc)
+        if holder:
+            text = f"Your {label} {be(label)} with {holder}" + (f", {loc}" if loc else "") + "."
+            self._place(key, text, "user_confirmed", "high", holder, holder=holder, location=loc)
+            return "Got it. " + text
         if cont:
-            self.contain(key, cont, source="user_confirmed", confidence="high")
+            self._place(key, f"Your {label} {be(label)} in your {cont}.", "user_confirmed", "high", container=cont)
             return f"Got it. Your {label} {be(label)} in your {cont}."
-        self.add(f"Your {label} {be(label)} {loc}.", "user_confirmed", "high", None, "object", item=key, location=loc)
+        if not loc:
+            return f"Sorry, I didn't catch where your {label} {be(label)}. Could you say it again?"
+        self._place(key, f"Your {label} {be(label)} {loc}.", "user_confirmed", "high", location=loc)
         return f"Got it. Your {label} {be(label)} {loc}."
 
+    @staticmethod
+    def _cand(e: dict) -> dict | None:
+        base = {"time": e["time"], "source": e["source"], "confidence": e["confidence"], "id": e["id"],
+                "mover": e.get("mover")}
+        if e.get("container"):
+            return dict(base, kind="out" if e.get("relation") == "out" else "inside", container=e["container"])
+        if e.get("holder"):
+            return dict(base, kind="holder", holder=e["holder"], location=e.get("location"))
+        if e.get("location"):
+            return dict(base, kind="location", location=e["location"])
+        if e.get("unknown"):
+            return dict(base, kind="unknown", confidence="low")
+        return None
+
+    def previous(self, cand: dict) -> dict | None:
+        """The place an item was at before its current one (skips 'went out of view' entries)."""
+        by_id = {e["id"]: e for e in self.events}
+        e = by_id.get(cand.get("id"))
+        for _ in range(10):
+            e = by_id.get(e.get("corrects")) if e else None
+            if not e:
+                return None
+            c = self._cand(e)
+            if c and c["kind"] not in ("unknown", "out"):
+                same = all(c.get(f) == cand.get(f) for f in ("kind", "container", "holder", "location"))
+                return None if same else c  # only mention the old place if it actually changed
+        return None
+
     def where_is(self, key: str) -> dict | None:
-        """Latest known place of an item: a direct location, a containment fact, or 'out of view'.
-        Returns {"kind": "location"|"inside"|"unknown", ...} (newest wins; long-term containment is the fallback)."""
-        cands = []
-        for e in self.active():
-            if e.get("item") != key:
-                continue
-            if e.get("container") and e.get("relation") != "out":
-                cands.append({"kind": "inside", "container": e["container"], "time": e["time"],
-                              "source": e["source"], "confidence": e["confidence"]})
-            elif e.get("container"):  # taken out of the container: no longer a valid fact
-                cands.append({"kind": "out", "container": e["container"], "time": e["time"],
-                              "source": e["source"], "confidence": e["confidence"]})
-            elif e.get("location"):
-                cands.append({"kind": "location", "location": e["location"], "time": e["time"],
-                              "source": e["source"], "confidence": e["confidence"]})
-            elif e.get("unknown"):
-                cands.append({"kind": "unknown", "time": e["time"], "source": e["source"], "confidence": "low"})
+        """Latest known place of an item: a location, a person holding it, a containment fact, or 'out of view'.
+        Returns {"kind": "location"|"holder"|"inside"|"unknown", ..., "previous": {...} or None}
+        (newest wins; long-term containment is the fallback)."""
+        cands = [c for e in self.active() if e.get("item") == key and (c := self._cand(e))]
         best = max(cands, key=lambda c: c["time"]) if cands else None
         lt = self.identity.get("containment", {}).get(key)
         if lt and (best is None or best["kind"] == "unknown" or
                    (best["kind"] == "out" and best["time"] < lt["time"])):
             return {"kind": "inside", "container": lt["container"], "time": lt["time"], "source": "user_said",
-                    "confidence": "high", "long_term": True}
+                    "confidence": "high", "long_term": True, "previous": None}
         if best and best["kind"] == "out":
             return None
         if best and lt and best["kind"] == "inside" and best["container"] == lt["container"]:
             best = dict(best, confidence="high")  # camera and the user agree
+        if best:
+            best = dict(best, previous=self.previous(best))
         return best
 
     # ---------------- search tools ----------------
     def active(self) -> list:
         cutoff = now() - SHORT_TERM_TTL
         return [e for e in self.events if e["status"] == "active" and e["time"] >= cutoff]
+
+    def recent(self) -> list:
+        """Everything from the short-term window, superseded entries included (readers filter with active();
+        the history lets Agentic Search say where an item was before it moved)."""
+        cutoff = now() - SHORT_TERM_TTL
+        return [e for e in self.events if e["time"] >= cutoff]
 
     def search_by_time(self, start: float, end: float) -> list:
         return [e for e in self.active() if start <= e["time"] <= end]

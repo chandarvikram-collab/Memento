@@ -4,6 +4,7 @@ import re
 
 from core.memory import (ITEM_SYNONYMS, MemoryBook, RELATIONS, TYPE_WORDS, be, canon_item, hhmm, is_plural,
                          item_label, now, words)
+from core.understand import understand
 
 STOP = {"what", "did", "do", "does", "i", "me", "my", "the", "a", "an", "is", "was", "who", "where",
         "when", "to", "about", "say", "said", "tell", "told", "you", "it", "of", "at", "in", "on",
@@ -131,8 +132,9 @@ def _phrase(e: dict) -> str:
 
 
 # ---------------- multi-hop "where is X" ----------------
-WHERE_RE = re.compile(r"\bwhere(?:'s|’s| is| are|'re| did i (?:put|leave)| have i (?:put|left))\s+(?:my|the)\s+"
-                      r"([a-z'’ ]+?)\s*(?:\?|$|\bnow\b|\bright now\b)", re.I)
+WHERE_RE = re.compile(r"\bwhere(?:'s|’s|s| is| are|'re| did i (?:put|leave)| have i (?:put|left))?\s+(?:my|the)\s+"
+                      r"([a-z'’ ]+?)\s*(?:\?|$|\s(?:is|are|now|right now)\b)", re.I)
+PLACE_STOP = {"in", "on", "at", "under", "inside", "your", "my", "the", "a", "of", "into"}
 MAX_HOPS = 3
 
 
@@ -140,6 +142,8 @@ def _how(place: dict) -> str:
     t = hhmm(place["time"])
     if place.get("long_term"):
         return "you told me"
+    if place.get("kind") == "holder" and place["source"] in ("user_confirmed", "user_said"):
+        return f"you told me at {t}"
     return {"user_confirmed": f"you put {'them' if is_plural(place.get('name', '')) else 'it'} there at {t}", "user_said": f"you told me at {t}",
             "scene": f"I saw it at {t}"}.get(place["source"], f"logged at {t}")
 
@@ -152,23 +156,57 @@ def _hedge(clause: str, conf: str) -> str:
     return clause
 
 
-def where_answer(book: MemoryBook, question: str, steps: list) -> dict | None:
-    """'Where's my license?' -> license = ID -> inside wallet -> wallet in back pocket. Max 3 hops.
-    Returns None when the question isn't a where-question or nothing is known (normal search takes over)."""
-    m = WHERE_RE.search(question.strip())
-    if not m:
+def _it(name: str) -> str:
+    return "them" if is_plural(name) else "it"
+
+
+def _clause(c: dict) -> str:
+    """One hop as words: 'Bob put your phone on the table at 4:36 PM' / 'your phone is with Bob (...)'."""
+    n, t = c["name"], hhmm(c["time"])
+    mover = c.get("mover")
+    if c["kind"] == "inside":
+        return f"your {n} {be(n)} in your {c['container']}"
+    if c["kind"] == "holder":
+        if mover and mover == c["holder"] and not c.get("location"):
+            return f"{mover} took your {n} at {t}"
+        where = f", {c['location']}" if c.get("location") else ""
+        return f"your {n} {be(n)} with {c['holder']}{where} ({_how(c)})"
+    if mover:
+        return f"{mover} put your {n} {c['location']} at {t}"
+    return f"your {n} {be(n)} {c['location']} ({_how(c)})"
+
+
+def _before(c: dict, named: bool = False) -> str | None:
+    p = c.get("previous")
+    if not p:
         return None
-    asked = m.group(1).strip().lower().replace("’", "'")
-    key = canon_item(asked)
+    it = _it(c["name"])
+    if named:  # several items in the answer: say which one moved
+        subj = f"your {c['name']}"
+        verb = "were" if is_plural(c["name"]) else "was"
+        if p["kind"] == "holder":
+            return f"Before that, {p['holder']} had {subj}."
+        return f"Before that, {subj} {verb} " + (f"in your {p['container']}." if p["kind"] == "inside"
+                                                 else f"{p['location']}.")
+    if p["kind"] == "holder":
+        return f"Before that, {p['holder']} had {it}."
+    if p["kind"] == "inside":
+        return f"Before that, {it} {'were' if it == 'them' else 'was'} in your {p['container']}."
+    return f"Before that, {it} {'were' if it == 'them' else 'was'} {p['location']}."
+
+
+def where_answer(book: MemoryBook, steps: list, asked: str, key: str) -> dict:
+    """'Where's my license?' -> license = ID -> inside wallet -> wallet in back pocket. Max 3 hops.
+    Uses the latest place of each item and mentions the previous one when it changed."""
     asked = re.sub(r"\bid\b", "ID", asked)  # say "ID", not "id"
-    syns = [x for x in ITEM_SYNONYMS.get(key, []) if x != asked][:4]
+    syns = [x for x in ITEM_SYNONYMS.get(key, []) if x != asked.lower()][:4]
     steps.append(f"Resolved '{asked}' → {item_label(key)}" + (f" (same as: {', '.join(syns)})" if syns else ""))
     chain, cur, seen = [], key, {key}
     for hop in range(1, MAX_HOPS + 1):
         place = book.where_is(cur)
         name = asked if cur == key else item_label(cur)
         if not place:
-            steps.append(f"Hop {hop}: no structured record of where your {name} {'are' if name.endswith('s') else 'is'}")
+            steps.append(f"Hop {hop}: no structured record of where your {name} {be(name)}")
             break
         place = dict(place, item=cur, name=name)
         chain.append(place)
@@ -183,14 +221,22 @@ def where_answer(book: MemoryBook, question: str, steps: list) -> dict | None:
             if hop == MAX_HOPS:
                 steps.append(f"Stopped after {MAX_HOPS} hops")
             continue
-        if place["kind"] == "location":
-            steps.append(f"Hop {hop}: {name} → {place['location']} ({_how(place)}{conf})")
+        if place["kind"] == "holder":
+            steps.append(f"Hop {hop}: {name} → with {place['holder']} ({_how(place)}{conf})")
+        elif place["kind"] == "location":
+            by = f", moved by {place['mover']}" if place.get("mover") else ""
+            steps.append(f"Hop {hop}: {name} → {place['location']} ({_how(place)}{by}{conf})")
         else:
             steps.append(f"Hop {hop}: {name} → went out of view at {hhmm(place['time'])}, place unknown")
+        if place.get("previous"):
+            pv = place["previous"]
+            was = {"holder": f"with {pv.get('holder')}", "inside": f"in your {pv.get('container')}"}.get(
+                pv["kind"], pv.get("location"))
+            steps.append(f"Latest place wins; before that ({hhmm(pv['time'])}) it was {was}")
         break
     if not chain:
         # no structured record: only accept memories that actually mention this item (never another item's place)
-        names = ITEM_SYNONYMS.get(key, [asked, asked.rstrip("s")])
+        names = ITEM_SYNONYMS.get(key, [asked.lower(), asked.lower().rstrip("s")])
         hits = [e for e in book.active() if any(re.search(rf"\b{re.escape(n)}\b", e["content"].lower()) for n in names)]
         if hits:
             best = max(hits, key=lambda e: e["time"])
@@ -198,35 +244,86 @@ def where_answer(book: MemoryBook, question: str, steps: list) -> dict | None:
             return {"answer": _phrase(best), "steps": steps, "confidence": best["confidence"],
                     "needs_clarification": False}
         steps.append(f"No memory mentions your {asked} → not guessing")
-        return {"answer": f"I don't have a record of where your {asked} {'are' if asked.endswith('s') else 'is'}, "
-                          "so I won't guess.", "steps": steps, "confidence": "low", "needs_clarification": False}
+        return {"answer": f"I don't have a record of where your {asked} {be(asked)}, so I won't guess.",
+                "steps": steps, "confidence": "low", "needs_clarification": False}
     clauses = []
     for i, c in enumerate(chain):
         last = i == len(chain) - 1
-        if c["kind"] == "inside":
-            cl = f"your {c['name']} {be(c['name'])} in your {c['container']}"
-            if last:  # we know what it's in, but not where that is
-                cl += f". I don't have a record of where your {c['container']} is right now"
-        elif c["kind"] == "location":
-            cl = f"your {c['name']} {be(c['name'])} {c['location']} ({_how(c)})"
-        else:  # already says it's unknown: no extra hedge
+        if c["kind"] == "unknown":  # already says it's unknown: no extra hedge
             clauses.append(("but " if clauses else "") +
-                           f"your {c['name']} went out of view at {hhmm(c['time'])} and I don't know where {'they are' if is_plural(c['name']) else 'it is'} now")
+                           f"your {c['name']} went out of view at {hhmm(c['time'])} and I don't know where "
+                           f"{'they are' if is_plural(c['name']) else 'it is'} now")
             continue
+        cl = _clause(c)
+        if c["kind"] == "inside" and last:  # we know what it's in, but not where that is
+            cl += f". I don't have a record of where your {c['container']} is right now"
         clauses.append(("and " if clauses else "") + _hedge(cl, c["confidence"]))
     text = ", ".join(clauses)
     text = text[0].upper() + text[1:] + "."
+    before = _before(chain[-1], named=len(chain) > 1)
+    if before:
+        text += " " + before
     confs = [c["confidence"] for c in chain]
     conf = min(confs, key=lambda x: {"low": 0, "medium": 1, "high": 2}[x])
     steps.append(f"Answer follows {len(chain)} hop(s), confidence {conf}")
     return {"answer": text, "steps": steps, "confidence": conf, "needs_clarification": False}
 
 
-def answer(book: MemoryBook, question: str, llm=None) -> dict:
+def _place_words(s: str) -> set:
+    return {w for w in re.findall(r"[a-z]+", (s or "").lower()) if w not in PLACE_STOP}
+
+
+def contents_answer(book: MemoryBook, steps: list, place: str, prep: str = "on") -> dict:
+    """Reverse lookup: 'What's on the table?' -> every item whose LATEST place matches (fuzzy), with times."""
+    want = _place_words(place)
+    keys = list(ITEM_SYNONYMS) + sorted({e["item"] for e in book.active() if e.get("item")} - set(ITEM_SYNONYMS))
+    steps.append(f"Reverse lookup: checking the latest place of {len(keys)} items for '{place}'")
+    found = []
+    for key in keys:
+        p = book.where_is(key)
+        if not p or p["kind"] == "unknown":
+            continue
+        where = p.get("location") or (f"in your {p['container']}" if p["kind"] == "inside" else "") or ""
+        hit = bool(want) and (want <= _place_words(where) or (p["kind"] == "inside" and p["container"] in want))
+        if hit:
+            steps.append(f"{item_label(key)} → {where} ✓ (latest, {hhmm(p['time'])})")
+            found.append(dict(p, item=key, name=item_label(key)))
+    if not found:
+        steps.append("No item's latest place matches → not guessing")
+        art = "your" if prep == "in" and "pocket" in want else "the"
+        return {"answer": f"I don't have anything recorded {prep} {art} {place}.", "steps": steps,
+                "confidence": "low", "needs_clarification": False}
+    sentences = []
+    for c in found:
+        s = _hedge(_clause(c), c["confidence"])
+        inside = [item_label(k) for k in ITEM_SYNONYMS
+                  if k != c["item"] and (w := book.where_is(k)) and w["kind"] == "inside" and w["container"] == c["item"]]
+        if inside:
+            s += f", with your {' and '.join(inside)} inside"
+            steps.append(f"{' and '.join(inside)} → inside your {c['name']} (so also there)")
+        sentences.append(s[0].upper() + s[1:] + ".")
+    conf = min((c["confidence"] for c in found), key=lambda x: {"low": 0, "medium": 1, "high": 2}[x])
+    steps.append(f"Found {len(found)} item(s)")
+    return {"answer": " ".join(sentences), "steps": steps, "confidence": conf, "needs_clarification": False}
+
+
+def answer(book: MemoryBook, question: str, llm=None, ask=None) -> dict:
+    """llm: optional free-text LLM (rephrasing); ask: optional strict-JSON parser (question understanding)."""
     steps = []
-    w = where_answer(book, question, steps)
-    if w:
-        return w
+    q = understand(question, ask)
+    kind_word = {"location": "where is it", "contents": "what is there", "conversation": "what was said",
+                 "event": "did it happen", "person": "who"}[q["kind"]]
+    target = item_label(q["target"]) if q["item"] else q["target"]
+    steps.append(f"Understood '{question.strip()}' as: " + (f"{target} ({kind_word})" if target else kind_word)
+                 + (" [LLM]" if q["via"] == "llm" else ""))
+    if q["kind"] == "contents" and q["target"]:
+        return contents_answer(book, steps, q["target"], q.get("prep", "on"))
+    if q["kind"] == "location" and q["target"]:
+        m = WHERE_RE.search(question.strip())
+        said = m.group(1).strip().lower().replace("’", "'") if m else None
+        key = q["target"] if q["item"] else canon_item(q["target"])
+        asked = said if said and canon_item(said) == key else item_label(key)  # keep the user's word ("license")
+        return where_answer(book, steps, asked, key)
     subs = decompose(question, llm)
     if len(subs) > 1:
         steps.append(f"Split question into {len(subs)} parts: {subs}")

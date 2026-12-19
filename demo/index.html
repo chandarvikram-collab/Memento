@@ -426,6 +426,9 @@ async function post(url, body) {
   return d;
 }
 
+let pendingQid = null;  // id of the question Memento is showing; sent back with the next message
+function trackQuestion(d) { if (d && "pending_question_id" in d) pendingQid = d.pending_question_id || null; }
+
 async function send(raw, opts = {}) {
   raw = (raw || "").trim();
   if (!raw || busy) return;
@@ -448,7 +451,7 @@ async function send(raw, opts = {}) {
   try {
     d = opts.imageUrl ? await post("/api/scene", {image: opts.imageUrl})
       : isScene ? await post("/api/scene", {text})
-      : await post("/api/chat", {text, role: r});
+      : await post("/api/chat", {text, role: r, answer_to: pendingQid});
   } catch (e) {
     setStatus(false);
     d = {reply: "I can't reach the demo server. Is start_demo.bat running?", trace: [], steps: []};
@@ -457,6 +460,7 @@ async function send(raw, opts = {}) {
   else if (isScene && d.report) mzTextOut(d);
   await playTrace(d, opts);
   th.remove();
+  trackQuestion(d);
   showReply(d, text.replace(/^\s*(\[scene\]|scene:)\s*/i, ""));
   if (d.fallback) showFallback(d);
   busy = false;
@@ -620,6 +624,7 @@ async function watchTick() {
   (seen || [{item: "nothing on the watch list"}]).forEach(o => {
     const b = document.createElement("b"); b.textContent = o.state ? `${o.item} · ${o.state.replace(/_/g, " ")}` : o.item; iv.append(b);
   });
+  trackQuestion(d);
   if (d.question) {
     if (!busy) await playTrace(d);
     markAsksAnswered();

@@ -1,6 +1,8 @@
 """Memory Store agent: trustworthy memory with corrections, confidence and uncertainty resolution."""
 import sys, pathlib; sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 
+import asyncio
+
 from uagents import Agent, Context, Model
 
 from core.memory import MemoryBook
@@ -14,8 +16,14 @@ agent = Agent(name="memory_store", seed=config.seed("memory"), port=config.port(
               resolve=config.resolver())
 
 
+ROUTER = config.address("router")
+book_lock = asyncio.Lock()  # load -> change -> save one message at a time (LLM parsing must not lose updates)
+
+
 def load(ctx: Context) -> MemoryBook:
-    return MemoryBook(ctx.storage.get("book"))
+    book = MemoryBook(ctx.storage.get("book"))
+    book.ask = config.parse_json  # LLM parsing of answers / item moves (None-safe: falls back to rules)
+    return book
 
 
 def save(ctx: Context, book: MemoryBook):
@@ -24,17 +32,23 @@ def save(ctx: Context, book: MemoryBook):
 
 @agent.on_message(AddEvent)
 async def add_event(ctx: Context, sender: str, msg: AddEvent):
-    book = load(ctx)
     if msg.event_type == "object_event":  # from Data Minimizer via Router: "item|status|location"
         item, status, loc = (msg.text.split("|") + ["", "", ""])[:3]
-        question = book.object_event(item, status, loc or None)
-        save(ctx, book)
+        async with book_lock:
+            book = load(ctx)
+            question = book.object_event(item, status, loc or None)
+            save(ctx, book)
+        if question and sender == ROUTER:  # our Router: the question rides on the ack (never arrives late)
+            await ctx.send(sender, EventAck(request_id=msg.request_id, message=f"clarify|{item}|{question}"))
+            return
         if question:
             await ctx.send(sender, ClarifyRequest(item=item, question=question))
         await ctx.send(sender, EventAck(request_id=msg.request_id, message=""))
         return
-    reply = book.log(msg.text, msg.source, msg.confidence, msg.who, msg.event_type)
-    save(ctx, book)
+    async with book_lock:
+        book = load(ctx)
+        reply = await asyncio.to_thread(book.log, msg.text, msg.source, msg.confidence, msg.who, msg.event_type)
+        save(ctx, book)
     await ctx.send(sender, EventAck(request_id=msg.request_id, message=reply))
 
 
@@ -54,16 +68,17 @@ async def correct_event(ctx: Context, sender: str, msg: CorrectEvent):
 
 @agent.on_message(ConfirmEvent)
 async def confirm_event(ctx: Context, sender: str, msg: ConfirmEvent):
-    book = load(ctx)
-    reply = book.confirm(msg.item, msg.answer)
-    save(ctx, book)
+    async with book_lock:
+        book = load(ctx)
+        reply = await asyncio.to_thread(book.confirm, msg.item, msg.answer)
+        save(ctx, book)
     await ctx.send(sender, EventAck(request_id=msg.request_id, message=reply))
 
 
 @agent.on_message(SnapshotRequest)
 async def snapshot(ctx: Context, sender: str, msg: SnapshotRequest):
     book = load(ctx)
-    await ctx.send(sender, Snapshot(request_id=msg.request_id, events=book.active(), identity=book.identity))
+    await ctx.send(sender, Snapshot(request_id=msg.request_id, events=book.recent(), identity=book.identity))
 
 
 # Standalone use from ASI:One: "remember ...", "actually ...", "summary"
