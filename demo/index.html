@@ -343,6 +343,14 @@ const ROLE_LABEL = {user: "User", caregiver: "Caregiver", friend: "Friend", fami
 let role = "user", busy = false, cfg = {fallback_scene: ""};
 
 const SCRIPT = [
+  ["## Watch demo: phone, wallet, license"],
+  ["My license is in my wallet", "safety seed: say this first"],
+  ["[scene] I show my phone to the camera, then I put it away out of view", "narrate if the camera misses it"],
+  ["left pocket", "answer: where's the phone"],
+  ["[scene] I open my wallet and show my license, then I close it and put the wallet away out of view", "narrate if the camera misses it"],
+  ["back pocket", "answer: where's the wallet"],
+  ["Where's my license?", "multi-hop: license → wallet → pocket"],
+  ["## Conversation demo"],
   ["My sister is Aisha", "teach a person"],
   ["Sam said Aisha is picking me up at 5 at the Market St entrance", "log a conversation"],
   ["[scene] I'm holding my ID card, then I slip it into my back pocket; ID no longer visible", "scene (camera fallback)"],
@@ -574,7 +582,7 @@ async function watchTick() {
   const change = w.last ? meanDiff(f.gray, w.last) : 255;
   updateTotals();
   // one frame at a time, only when the scene changed, and after the previous frame's animation
-  if (w.pending || mz.busy || change < WATCH.diff) return;
+  if (w.pending || mz.busy || (change < WATCH.diff && !w.recheck)) return;  // recheck: an item may have just left view
   const session = w;
   session.pending = true; session.last = f.gray; session.sent++;
   const run = mzStart(f.url);
@@ -588,6 +596,7 @@ async function watchTick() {
     return;
   }
   run.finish(d);
+  w.recheck = !!d.recheck;
   if (w !== session) return;  // stopped meanwhile
   w.stored += storedOf(d.report);
   const items = (d.structured && d.structured.watch_items) || [];
@@ -906,6 +915,11 @@ document.addEventListener("keydown", e => { if (e.key === "Escape" && $("#mzOver
 $("#toggleDrawer").onclick = () => { $("#drawer").classList.toggle("open"); $("#toggleDrawer").classList.toggle("on"); };
 $("#closeDrawer").onclick = () => { $("#drawer").classList.remove("open"); $("#toggleDrawer").classList.remove("on"); };
 SCRIPT.forEach(([line, note]) => {
+  if (line.startsWith("## ")) {
+    const h = document.createElement("h3"); h.textContent = line.slice(3);
+    h.style.cssText = "font-size:13px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);margin:16px 0 4px";
+    $("#lines").append(h); return;
+  }
   const b = document.createElement("button"); b.className = "line";
   b.textContent = line.replace(/^\[scene\]\s*/, "📷 ");
   if (note) { const s = document.createElement("small"); s.textContent = note; b.append(s); }

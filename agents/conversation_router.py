@@ -11,7 +11,7 @@ from uuid import uuid4
 from uagents import Agent, Context, Model
 
 from core.guard import data_type_of
-from core.memory import MemoryBook
+from core.memory import MemoryBook, canon_item, item_label
 from core.router import SMALLTALK, AnswerCache, classify, split_role
 from shared import config
 from shared.chat import chat_protocol, make_reply
@@ -26,7 +26,8 @@ NAMES = {MEMORY: "Memory Store", SEARCH: "Agentic Search", GUARD: "Access Guard"
 LLM = config.llm if config.LLM_API_KEY else None
 
 jobs = {}           # request_id -> {"user": addr, "role": str, "question": str, ...}
-clarify = {}        # user addr -> item waiting for an answer
+clarify = {}        # user addr -> item waiting for an answer (one question at a time)
+clarify_queue = {}  # user addr -> [(item, question)] asked after the current one is answered
 last_user = {"addr": None}
 cache = AnswerCache()
 
@@ -39,39 +40,55 @@ demo_lock = asyncio.Lock()
 
 # Watch mode (continuous camera): remember which watch-list items were in view in the previous frames, so an
 # item that disappears ("ID went into the pocket") is noticed even if one frame's description doesn't say so.
-watch = {"session": None, "frame": 0, "seen": {}}
+watch = {"session": None, "frame": 0, "seen": {}, "missing": {}, "prev_visible": set()}
+CARD_ITEMS = {"ID"}          # small flat things that vanish into a wallet
+CARD_HOLDERS = {"wallet"}
 
 
 def item_name(o: str) -> str:
-    o = o.lower().strip()
-    if re.search(r"\b(id|card|badge|license)\b", o):
-        return "ID"
-    return "pills" if "pill" in o else o
+    """Canonical display name: 'driver's license' / 'id card' -> 'ID', 'pill bottle' -> 'pills'."""
+    return item_label(canon_item(o))
 
 
 def watch_track(session: str, structured: dict, already: set) -> list:
     """Compare this frame's watch_items (from the vision model) with what was in view before.
-    Visible before, and now out of view / not listed: with a location -> 'placed' (remember where),
-    without one -> 'left_view' (Memory Store asks where it went, rate-limited)."""
+    - explicitly put away / out of view: with a location -> 'placed', without -> 'left_view' (Memento asks)
+    - just not listed any more: must be missing in 2 frames in a row (one missed frame is not enough)
+    - a card that disappears while the wallet is in view went into the wallet (no question)"""
     if watch["session"] != session:
-        watch.update(session=session, frame=0, seen={})
+        watch.update(session=session, frame=0, seen={}, missing={}, prev_visible=set())
     watch["frame"] += 1
     items = structured.get("watch_items")
     if items is None:  # no strict-JSON vision reply: nothing reliable to track
         return []
     now = {item_name(wi["item"]): wi for wi in items}
     visible = {i for i, wi in now.items() if wi.get("state") in ("in_hand", "visible")}
+    holders_in_view = (visible | watch["prev_visible"]) & CARD_HOLDERS
     gone = []
     for item in list(watch["seen"]):
         if item in visible:
+            watch["missing"].pop(item, None)
             continue
+        wi = now.get(item) or {}
+        explicit = wi.get("state") in ("put_away", "out_of_view")
+        if not explicit:
+            watch["missing"][item] = watch["missing"].get(item, 0) + 1
+            if watch["missing"][item] < 2:
+                continue  # wait for one more frame before deciding
         del watch["seen"][item]
+        watch["missing"].pop(item, None)
         if item in already:
             continue
-        loc = (now.get(item) or {}).get("location")
-        gone.append({"item": item, "status": "placed" if loc else "left_view", "location": loc})
+        if wi.get("location"):
+            gone.append({"item": item, "status": "placed", "location": wi["location"]})
+        elif item in CARD_ITEMS and holders_in_view:
+            holder = sorted(holders_in_view)[0]
+            gone.append({"item": item, "status": "inside", "location": holder})
+        else:
+            gone.append({"item": item, "status": "left_view", "location": None})
     for i in visible:
         watch["seen"][i] = now[i]["state"]
+    watch["prev_visible"] = visible
     return gone
 
 
@@ -110,7 +127,7 @@ async def on_chat(ctx: Context, sender: str, text: str):
     # (camera frames and scene descriptions are never an answer, only what the user says)
     if role == "user" and sender in clarify and not re.match(r"^\s*(\[scene\]|scene:|\[image\])", msg, re.I):
         item = clarify.pop(sender)
-        rid = new_job(user=sender)
+        rid = new_job(user=sender, confirm=True)  # when Memory Store acks, ask the next queued question
         await send(ctx, MEMORY, ConfirmEvent(request_id=rid, item=item, answer=msg), sender,
                    f"confirm where the {item} is")
         cache.clear()
@@ -171,6 +188,26 @@ async def on_ack(ctx: Context, sender: str, msg: EventAck):
     job = jobs.pop(msg.request_id, None)
     if job and msg.message:
         await reply(ctx, job["user"], msg.message)
+    if job and job.get("confirm"):
+        await ask_next(ctx, job["user"])
+
+
+async def ask(ctx: Context, user: str, item: str, question: str):
+    clarify[user] = item
+    if user == DEMO_USER:
+        hop("Memory Store", f"lost track of {item} → ask now")
+        if demo["id"]:
+            demo["question"] = question
+        return
+    await ctx.send(user, make_reply(question, end=False))
+
+
+async def ask_next(ctx: Context, user: str):
+    """One question at a time: after an answer, ask the next item that went missing meanwhile."""
+    q = clarify_queue.get(user) or []
+    if q and user not in clarify:
+        item, question = q.pop(0)
+        await ask(ctx, user, item, question)
 
 
 @agent.on_message(SearchAnswer)
@@ -229,6 +266,8 @@ async def on_minimized(ctx: Context, sender: str, msg: MinimizeResult):
                                  + [dict(e, source="Router watch tracking") for e in tracked])
     else:
         await reply(ctx, job["user"], f"👁 {msg.summary}\n\n🗜 {msg.report}", end=not events)
+    if events:
+        cache.clear()  # things moved: cached "where is" answers are stale
     for oe in events:
         if job["user"] == DEMO_USER:
             demo["events_sent"] = True
@@ -241,13 +280,17 @@ async def on_minimized(ctx: Context, sender: str, msg: MinimizeResult):
 @agent.on_message(ClarifyRequest)
 async def on_clarify(ctx: Context, sender: str, msg: ClarifyRequest):
     user = last_user["addr"]
-    if user:
-        clarify[user] = msg.item
-        if user == DEMO_USER:
-            hop("Memory Store", f"lost track of {msg.item} → ask now")
-            demo["question"] = msg.question
-            return
-        await ctx.send(user, make_reply(msg.question, end=False))
+    if not user:
+        return
+    key = canon_item(msg.item)
+    queued = clarify_queue.setdefault(user, [])
+    if user in clarify:  # already waiting for an answer: queue it (once per item)
+        if canon_item(clarify[user]) != key and all(canon_item(i) != key for i, _ in queued):
+            queued.append((msg.item, msg.question))
+            if user == DEMO_USER:
+                hop("Router", f"{msg.item} question queued (one question at a time)")
+        return
+    await ask(ctx, user, msg.item, msg.question)
 
 
 @agent.on_message(Snapshot)
@@ -284,6 +327,7 @@ class ChatOut(Model):
     structured: Optional[dict] = None   # Data Minimizer structured output for this request
     object_events: list = []        # watch-list events (minimizer + watch tracking)
     vision: bool = False            # Data Minimizer can describe images (VISION_MODEL set)
+    recheck: bool = False           # watch mode: an item may have left view; send the next frame even if similar
     ms: int = 0
     timed_out: bool = False
 
@@ -324,6 +368,7 @@ async def rest_chat(ctx: Context, req: ChatIn) -> ChatOut:
                       trace=demo["trace"], steps=demo["steps"], report=demo["report"], summary=demo["summary"],
                       objects=demo["objects"], vision=config.vision_ready(),
                       structured=demo["structured"], object_events=demo["object_events"],
+                      recheck=bool(req.watch and watch["missing"]),
                       ms=int((time.time() - t0) * 1000), timed_out=timed_out)
         for rid in [r for r, j in jobs.items() if j.get("demo") == demo["id"]]:
             jobs[rid]["demo"] = None  # late replies to a timed-out request are dropped quietly
@@ -338,8 +383,9 @@ class ResetOut(Model):
 @agent.on_rest_post("/reset", ChatIn, ResetOut)
 async def rest_reset(ctx: Context, req: ChatIn) -> ResetOut:
     clarify.pop(DEMO_USER, None)
+    clarify_queue.pop(DEMO_USER, None)
     cache.clear()
-    watch.update(session=None, frame=0, seen={})
+    watch.update(session=None, frame=0, seen={}, missing={}, prev_visible=set())
     return ResetOut(ok=True)
 
 

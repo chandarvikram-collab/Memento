@@ -118,6 +118,22 @@ How it works:
   each other directly on `127.0.0.1` instead of through the Agentverse mailbox. A question drops from ~14 s to ~0.1 s.
   Messages from ASI:One users and other teams' agents still use the mailbox as before.
 
+### Watch demo: phone, wallet, license (multi-hop memory)
+1. Say "My license is in my wallet" (a long-term fact; optional safety seed).
+2. Show your phone, then put it out of view. Memento asks "Quick check: where did you just put your phone?" Answer: "left pocket".
+3. Show your wallet, open it to show the license, close it, put it away. Memento asks about the wallet. Answer: "back pocket".
+4. Ask "Where's my license?" → *"Your license is in your wallet, and your wallet is in your back pocket (you put it there at 4:31 PM)."*
+   The search steps show each hop: synonym resolution (license = driver's license = ID card = ID), item → container → location (max 3 hops).
+   Low-confidence hops are said with "I think" / "I'm not completely sure".
+
+How it stays reliable:
+- **Per-item cooldown**: `CLARIFY_COOLDOWN_SECONDS` in `.env` (default 900; set to 0 for the live demo). Each item is tracked separately.
+- **One question at a time**: if two items go missing together, the Router queues the second question and asks it after the first answer.
+- **Two-frame check**: an item that simply stops being listed must be missing in 2 frames in a row before Memento asks;
+  the page sends the next frame right away (`recheck`), even if it looks similar.
+- **Containment**: a card seen going into a wallet (vision `containment`, or a card that vanishes while the wallet is in view)
+  is stored as "ID inside wallet", not as a lost item. The wallet's location stays a short-term event.
+- Each step has a narrated `[scene]` fallback button in the Demo script drawer, in case the camera misses something.
 ## Optional LLM
 
 Everything works rule-based with no key. Set `LLM_API_KEY` in `.env` (ASI:One key from asi1.ai, or OpenAI with

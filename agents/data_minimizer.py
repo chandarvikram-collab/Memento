@@ -21,10 +21,14 @@ VISION_PROMPT = """You are the eyes of a memory aid for someone with short-term 
 Look at this single camera frame and reply with ONLY this JSON object:
 {"caption": "<one short factual sentence: what the person is doing, and what happens to any ID card, keys, wallet, phone, pills or glasses>",
  "objects": ["<notable objects in view>"],
- "watch_items": [{"item": "ID|keys|wallet|phone|pills|glasses", "state": "in_hand|visible|put_away|out_of_view", "location": "<where it is or was put, e.g. back pocket, table; null if unknown>"}]}
+ "watch_items": [{"item": "ID|keys|wallet|phone|pills|glasses", "state": "in_hand|visible|put_away|out_of_view", "location": "<where it is or was put, e.g. back pocket, table; null if unknown>"}],
+ "containment": [{"item": "ID", "container": "wallet|bag", "relation": "in|out"}]}
 Rules: list a watch item only if it is in this frame or you can see it being put away. "put_away" = being put into a
-pocket/bag/drawer in this frame. Use the exact item names given. No names of people. Never read out numbers or text
-from cards, documents or screens. If unsure, leave it out."""
+pocket/bag/drawer in this frame. A driver's license, ID card, bank card or badge is "ID". An open wallet showing a
+card counts as both the wallet and the ID being visible. Use "containment" only when you can see a card being put
+into ("in") or taken out of ("out") a wallet or bag, or a card sitting inside an open wallet ("in"); otherwise [].
+Use the exact item names given. No names of people. Never read out numbers or text from cards, documents or screens.
+If unsure, leave it out."""
 
 
 def vision(image_url: str):
