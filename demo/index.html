@@ -263,6 +263,7 @@
   </div>
   <button class="tbtn on" id="togglePanel">Behind the scenes</button>
   <button class="tbtn" id="toggleMz">Show minimizer</button>
+  <button class="tbtn" id="resetTop" title="Clear Memento's memory and start the demo over">↺ Reset demo</button>
   <button class="tbtn" id="toggleDrawer">Demo script</button>
 </header>
 
@@ -971,7 +972,7 @@ SCRIPT.forEach(([line, note]) => {
   b.onclick = () => { if (!busy) { b.classList.add("done"); send(line); } };
   $("#lines").append(b);
 });
-$("#resetBtn").onclick = async () => {
+const resetDemo = async () => {
   if (busy || !confirm("Start fresh? This clears everything Memento remembers.")) return;
   const r = await fetch("/api/reset", {method: "POST"}).then(r => r.json()).catch(() => ({ok: false}));
   if (!r.ok) { alert("Couldn't reset. Are the agents running?"); return; }
@@ -983,7 +984,10 @@ $("#resetBtn").onclick = async () => {
   mz.history = []; $("#mzHist").innerHTML = "";
   mzEmpty("Start watching (📷) or snap a photo to see a frame turn into text.");
   clearPills(); $("#chain").innerHTML = ""; $("#caption").textContent = "";
+  pendingQid = null; $("#pinfo").classList.remove("on");
 };
+$("#resetBtn").onclick = resetDemo;
+$("#resetTop").onclick = resetDemo;
 $("#sendBtn").onclick = () => send(input.value);
 input.addEventListener("keydown", e => { if (e.key === "Enter") send(input.value); });
 
