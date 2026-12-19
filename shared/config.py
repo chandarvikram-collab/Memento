@@ -43,6 +43,11 @@ VISION_MODEL = os.getenv("VISION_MODEL", "")  # e.g. gpt-4o-mini via OpenAI; emp
 # Vision = a real vision model only: VISION_MODEL + a key. The key is VISION_API_KEY if set (keeps the text LLM
 # off), otherwise LLM_API_KEY. An OpenAI-style key ("sk-...") goes to OpenAI unless VISION_BASE_URL says otherwise.
 VISION_API_KEY = os.getenv("VISION_API_KEY", "") or LLM_API_KEY
+if LLM_API_KEY.startswith("sk-") and "asi1.ai" in LLM_BASE_URL and not os.getenv("VISION_API_KEY"):
+    # An OpenAI key with the ASI:One URL: every text call would fail. Use the key for vision only;
+    # the text features stay rule-based (set LLM_BASE_URL + LLM_MODEL for OpenAI to use it for text too).
+    print("[config] LLM_API_KEY is an OpenAI-style key but LLM_BASE_URL is ASI:One -> using it for vision only")
+    LLM_API_KEY = ""
 VISION_BASE_URL = os.getenv("VISION_BASE_URL", "") or (
     "https://api.openai.com/v1" if (os.getenv("VISION_API_KEY") or VISION_API_KEY.startswith("sk-")) else LLM_BASE_URL)
 
