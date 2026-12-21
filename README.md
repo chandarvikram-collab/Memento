@@ -38,10 +38,11 @@ Try, in order: `My sister is Aisha` → `Sam said Aisha is picking me up at 5` �
 `friend: who's picking me up?` → `caregiver: summary` → `Someone called from 408-555-0199 saying my bank account
 is locked` → `What's my day look like?`
 
-Hosted vs local: the hosted agents are rule-based unless an LLM key is added as an Agentverse secret, and the demo
-web page (camera, Behind-the-scenes panel) runs only locally. How the hosted bundles are built and deployed:
-[`hosted/DEPLOY.md`](hosted/DEPLOY.md). The original mailbox agents (run from a laptop) are retired; their
-addresses are listed in `hosted/DEPLOY.md`.
+Hosted vs local: the hosted agents are rule-based unless an LLM key is added as an Agentverse secret. The demo
+web page (camera, Behind-the-scenes panel) runs on a laptop, but it can use the hosted agents (see
+[Demo page on the hosted agents](#demo-page-on-the-hosted-agents)). How the hosted bundles are built and deployed:
+[`hosted/DEPLOY.md`](hosted/DEPLOY.md). The original mailbox agents (run from a laptop) are retired as published
+agents; their addresses are listed in `hosted/DEPLOY.md`.
 
 ## Run locally (on your laptop)
 
@@ -146,6 +147,29 @@ How it works:
 - **Local fast path** (`LOCAL_FAST=true`, the default): when all 5 agents run on the same machine, they deliver to
   each other directly on `127.0.0.1` instead of through the Agentverse mailbox. A question drops from ~14 s to ~0.1 s.
   Messages from ASI:One users and other teams' agents still use the mailbox as before.
+
+### Demo page on the hosted agents
+
+The page needs the Router's REST endpoints, which hosted agents can't serve, so the **Router always runs on the
+laptop**. With `DEMO_TARGET=hosted` in `.env`, Memory Store, Agentic Search, Access Guard and Data Minimizer are the
+**hosted** agents on Agentverse:
+
+```
+DEMO_TARGET=hosted      # in .env (default: local = all 5 agents on this laptop)
+start_agents.bat        # now starts only the Conversation Router
+start_demo.bat          # same page, same URL
+```
+
+- The hosted agents reply to the laptop's Router through its **Agentverse mailbox**, so the Router must be connected to
+  its mailbox (address `agent1qflna768j73vlkqmenva62n9297q5a2npwe345erjvqggx5zccwfzmhznwp`). Replies take a few seconds longer.
+- **Reset demo** sends a `ResetMemory` message from the Router to the hosted Memory Store. It accepts it only from
+  the hosted Router or this laptop's Router (`local_router` in `hosted/addresses.json`).
+- **Shared memory:** the hosted Memory Store has one memory, so the page and people chatting with the hosted Router
+  see the same notes, and Reset clears it for everyone.
+- **Camera:** frames are shrunk to 320 px (Agentverse limits message size). The hosted Data Minimizer can only describe
+  images if a vision key is added as an Agentverse secret (`VISION_API_KEY`, `VISION_MODEL`); then set
+  `HOSTED_VISION=true` in `.env`. Until then the page doesn't send images and asks you to describe the scene in text.
+- Back to the all-local setup: remove the line (or set `DEMO_TARGET=local`) and restart `start_agents.bat`.
 
 ### Watch demo: phone, wallet, license (multi-hop memory)
 1. Say "My license is in my wallet" (a long-term fact; optional safety seed).

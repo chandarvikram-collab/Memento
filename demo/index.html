@@ -515,7 +515,7 @@ function storedOf(report) { const m = (report || "").match(/([\d.]+ (?:MB|KB|byt
 function grabFrame() {  // -> {url, gray} or null; the canvas is thrown away right after
   const v = $("#video");
   if (!v.videoWidth) return null;
-  const scale = Math.min(1, 512 / Math.max(v.videoWidth, v.videoHeight));
+  const scale = Math.min(1, (cfg.frame_px || 512) / Math.max(v.videoWidth, v.videoHeight));
   const c = document.createElement("canvas");
   c.width = Math.round(v.videoWidth * scale); c.height = Math.round(v.videoHeight * scale);
   c.getContext("2d").drawImage(v, 0, 0, c.width, c.height);
@@ -523,7 +523,7 @@ function grabFrame() {  // -> {url, gray} or null; the canvas is thrown away rig
   const g = s.getContext("2d", {willReadFrequently: true}); g.drawImage(c, 0, 0, 32, 32);
   const px = g.getImageData(0, 0, 32, 32).data, gray = new Uint8Array(1024);
   for (let i = 0; i < 1024; i++) gray[i] = (px[i * 4] * 299 + px[i * 4 + 1] * 587 + px[i * 4 + 2] * 114) / 1000;
-  return {url: c.toDataURL("image/jpeg", 0.6), gray};
+  return {url: c.toDataURL("image/jpeg", cfg.frame_quality || 0.6), gray};
 }
 function meanDiff(a, b) { let s = 0; for (let i = 0; i < a.length; i++) s += Math.abs(a[i] - b[i]); return s / a.length; }
 
@@ -545,7 +545,7 @@ async function startWatching() {
   updateTotals();
   setVisionNote();
   wlog("started watching", "skip");
-  if (!cfg.vision) { wlog("vision model not configured: nothing is sent", "skip"); showFallback({reason: "vision model not configured"}); }
+  if (!cfg.vision) { wlog((cfg.no_vision_reason || "vision model not configured") + ": nothing is sent", "skip"); showFallback({reason: cfg.no_vision_reason || "vision model not configured"}); }
   w.timer = setInterval(watchTick, WATCH.every);
   w.clock = setInterval(updateClock, 1000); updateClock();
   setTimeout(watchTick, 600);
@@ -578,9 +578,13 @@ function updateTotals() {
 }
 
 function setVisionNote() {
-  $("#visionNote").innerHTML = cfg.vision
-    ? `<div class="vok">👁 Vision on (${cfg.vision_model || "vision model"}): the Data Minimizer describes each frame.</div>`
-    : `<div class="vwarn"><b>Vision model not configured: frames are not being described.</b><br>Nothing is sent. Use the text box in the chat to narrate the scene.</div>`;
+  const hosted = cfg.target === "hosted";
+  const where = hosted ? `<div class="vok">☁ Memory, Search, Guard and Minimizer are the hosted agents on Agentverse; the Router runs on this laptop.</div>` : "";
+  $("#visionNote").innerHTML = where + (cfg.vision
+    ? `<div class="vok">👁 Vision on (${cfg.vision_model || (hosted ? "hosted Data Minimizer" : "vision model")}): the Data Minimizer describes each frame${hosted ? ` (small ${cfg.frame_px}px frames)` : ""}.</div>`
+    : hosted
+      ? `<div class="vwarn"><b>The hosted Data Minimizer can't see images (no vision key on Agentverse).</b><br>Nothing is sent. Use the text box in the chat to narrate the scene.</div>`
+      : `<div class="vwarn"><b>Vision model not configured: frames are not being described.</b><br>Nothing is sent. Use the text box in the chat to narrate the scene.</div>`);
 }
 
 // near-duplicate captions don't get a new log row: same words (lowercase, no punctuation) or
@@ -663,7 +667,7 @@ async function watchTick() {
 $("#camBtn").onclick = () => (w ? stopWatching() : startWatching());
 $("#stopWatch").onclick = () => stopWatching();
 $("#snapOne").onclick = () => {
-  if (!cfg.vision) { showFallback({reason: "vision model not configured"}); return; }
+  if (!cfg.vision) { showFallback({reason: cfg.no_vision_reason || "vision model not configured"}); return; }
   const f = grabFrame(); if (f) send("[photo]", {imageUrl: f.url});
 };
 document.addEventListener("visibilitychange", () => { if (document.hidden) stopWatching("tab hidden"); });
@@ -684,7 +688,7 @@ function showFallback(d) {
   const box = document.createElement("div");
   box.className = "fallback";
   const why = d.reason ? ` (${d.reason})` : "";
-  box.innerHTML = `<p>I can't see pictures on this laptop${why}. Tell me what happened instead:</p><textarea></textarea>`
+  box.innerHTML = `<p>I can't see pictures ${cfg.target === "hosted" ? "right now" : "on this laptop"}${why}. Tell me what happened instead:</p><textarea></textarea>`
     + `<button class="btn">Send to Data Minimizer</button>`;
   const ta = box.querySelector("textarea");
   ta.value = (d.fallback_scene || cfg.fallback_scene || "").replace(/^\[scene\]\s*/i, "");

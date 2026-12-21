@@ -11,8 +11,8 @@ from core.memory import MemoryBook
 from core.router import classify
 from shared import config
 from shared.chat import chat_protocol
-from shared.models import (AddEvent, ClarifyRequest, ConfirmEvent, CorrectEvent, EventAck,
-                           Snapshot, SnapshotRequest)
+from shared.models import (AddEvent, ClarifyRequest, ConfirmEvent, CorrectEvent, EventAck, ResetDone,
+                           ResetMemory, Snapshot, SnapshotRequest)
 from shared.runtime import offthread, sget, sset
 
 # [local-only]
@@ -21,7 +21,7 @@ agent = Agent(name="memory_store", seed=config.seed("memory"), port=config.port(
 # [/local-only]
 
 
-ROUTER = config.address("router")
+ROUTERS = config.router_addresses()  # our Router(s): hosted, plus the laptop's Router for the demo page
 book_lock = asyncio.Lock()  # load -> change -> save one message at a time (LLM parsing must not lose updates)
 
 
@@ -43,7 +43,7 @@ async def add_event(ctx: Context, sender: str, msg: AddEvent):
             book = load(ctx)
             question = book.object_event(item, status, loc or None)
             save(ctx, book)
-        if question and sender == ROUTER:  # our Router: the question rides on the ack (never arrives late)
+        if question and sender in ROUTERS:  # our Router: the question rides on the ack (never arrives late)
             await ctx.send(sender, EventAck(request_id=msg.request_id, message=f"clarify|{item}|{question}"))
             return
         if question:
@@ -84,6 +84,19 @@ async def confirm_event(ctx: Context, sender: str, msg: ConfirmEvent):
 async def snapshot(ctx: Context, sender: str, msg: SnapshotRequest):
     book = load(ctx)
     await ctx.send(sender, Snapshot(request_id=msg.request_id, events=book.recent(), identity=book.identity))
+
+
+@agent.on_message(ResetMemory)
+async def reset_memory(ctx: Context, sender: str, msg: ResetMemory):
+    """Demo page "Reset demo", sent by the Router. Anyone else is ignored (nobody else may wipe the memory)."""
+    if sender not in ROUTERS:
+        ctx.logger.warning(f"[memory] reset refused: {sender[:20]}… is not one of our Routers")
+        return
+    async with book_lock:
+        n = len(load(ctx).events)
+        save(ctx, MemoryBook())
+    ctx.logger.info(f"[memory] reset by the Router ({n} events cleared)")
+    await ctx.send(sender, ResetDone(request_id=msg.request_id, cleared=n))
 
 
 # Standalone use from ASI:One: "remember ...", "actually ...", "summary"

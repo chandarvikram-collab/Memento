@@ -18,6 +18,10 @@ backup, but they're no longer the published agents:
 `agent1qwk5r39whx7cyk4fnalzqclk5l42jphnaf0xer50fhuwmxw0pxskxa72whd` (guard),
 `agent1qg0gh2vj43xagsc2ay7eaelt26hmrs5dz3rmu2er9p9jyw2u0apekmw0y4g` (minimizer).
 
+**Demo page (`DEMO_TARGET=hosted`):** the laptop's Router mailbox (the retired router address above) is back in use. The hosted
+Memory Store trusts it as `local_router` in `hosted/addresses.json` (clarify questions on the ack, and `ResetMemory`).
+Keep it connected to its Agentverse mailbox. It's one of the 8 free-plan agents.
+
 ## Updating a live agent
 
 1. Change `agents/`, `core/` or `shared/` (never `hosted/` directly), then run `python tools/build_hosted.py --check`.

@@ -48,7 +48,9 @@ in Agentverse chat. Addresses are in `hosted/addresses.json`:
 | data_minimizer | agent1qwnm44x5vet96xv566s098ggs3ldz3ztk0ckquvrnjqxy3arcx88jd2vws6 | 10 |
 
 **Retired** mailbox addresses (the local agents, ports 8001–8005, derived from the `.env` seeds). Local runs still
-use them as a backup, but they're no longer the published agents:
+use them as a backup, but they're no longer the published agents. Exception: the local **router** mailbox is used
+again by the demo page with `DEMO_TARGET=hosted` (the hosted workers reply to it); it's `local_router` in
+`hosted/addresses.json`:
 | Agent | Port | Retired mailbox address |
 |---|---|---|
 | conversation_router | 8001 | agent1qflna768j73vlkqmenva62n9297q5a2npwe345erjvqggx5zccwfzmhznwp |
@@ -66,12 +68,16 @@ The laptop copy was set up by copying files, so its git history is behind GitHub
 After that, normal `git pull` / `git push` work.
 
 ## Running (Windows laptop: C:\Users\jasid\Documents\Memento)
-- `start_agents.bat` — starts all 5 (venv, UTF-8 console). Must stay running for the live agents to respond.
+- `start_agents.bat` — starts all 5 (venv, UTF-8 console). Must stay running for the local agents to respond.
+  With `DEMO_TARGET=hosted` in `.env` it starts only the Router: the page then uses the 4 hosted workers
+  (`config.address()` returns their hosted addresses, LOCAL_FAST maps only the router, Reset goes by `ResetMemory`
+  message, images are shrunk to 320 px and sent only if `HOSTED_VISION=true`). Default `local` = unchanged.
 - `setup_windows.bat` — one-time venv + deps + `.env` with random seeds (only creates `.env` if missing).
 - `python demo_local.py` — whole demo in one process, no network. **Run this after any logic change.**
 - `python print_addresses.py` — prints addresses from the seeds.
 - `start_demo.bat` — demo web page at http://localhost:3000 (needs the agents running). Router REST `POST :8001/chat`,
-  Memory Store `POST :8002/reset` (localhost only). `LOCAL_FAST=true` (default) = agents talk directly on 127.0.0.1.
+  Memory Store `POST :8002/reset` (localhost only; in hosted mode the Router's `POST :8001/reset {"memory": true}`).
+  `LOCAL_FAST=true` (default) = agents talk directly on 127.0.0.1.
 - To apply code changes: stop the agents window (Ctrl+C or close), then double-click `start_agents.bat` again.
 
 ## Hard rules

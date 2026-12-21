@@ -23,8 +23,8 @@ from memento_search import second_person
 import memento_config as config
 from memento_chat import chat_protocol, make_reply
 from memento_models import (AccessCheck, AccessDecision, AddEvent, ClarifyRequest, ConfirmEvent, CorrectEvent,
-                           EventAck, MinimizeRequest, MinimizeResult, SearchAnswer, SearchQuery, Snapshot,
-                           SnapshotRequest)
+                           EventAck, MinimizeRequest, MinimizeResult, ResetDone, ResetMemory, SearchAnswer,
+                           SearchQuery, Snapshot, SnapshotRequest)
 from memento_runtime import job_get, job_new, job_pop, job_update, jobs_load, jobs_save, offthread, sget, sset
 
 MEMORY, SEARCH, GUARD, MINIMIZER = (config.address(n) for n in ("memory", "search", "guard", "minimizer"))
@@ -39,7 +39,7 @@ NOT_ANSWERS = {"question", "scene", "admin", "smalltalk"}  # these never count a
 
 # ---------- Demo web page (local REST bridge) ----------
 DEMO_USER = "demo-user"   # fixed id for the local web page (not a real agent address)
-DEMO_TIMEOUT = 25
+DEMO_TIMEOUT = 25 if config.DEMO_TARGET == "local" else 45  # hosted workers reply through the Router's mailbox
 
 
 def demo_get(ctx) -> dict:

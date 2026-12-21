@@ -4,7 +4,13 @@ Two modes:
 - local (start_agents.bat): addresses come from the seeds in .env.
 - Agentverse hosted: the bundle built by tools/build_hosted.py contains memento_addresses.py; addresses are read
   from it (hosted agents get their address from Agentverse, there are no seeds), and keys come from the agent's
-  secrets / environment variables (Agent Settings)."""
+  secrets / environment variables (Agent Settings).
+
+The local demo page can use either set of workers (DEMO_TARGET):
+- local (default): all 5 agents run on this laptop.
+- hosted: only the Conversation Router runs here (the page needs its REST endpoints); Memory Store, Agentic Search,
+  Access Guard and Data Minimizer are the hosted agents from hosted/addresses.json. They reply to the local Router
+  through its Agentverse mailbox."""
 import os
 
 try:
@@ -42,13 +48,51 @@ def port(name: str) -> int:
     return AGENTS[name]["port"]
 
 
+DEMO_TARGET = os.getenv("DEMO_TARGET", "local").split("#")[0].strip().lower()
+if DEMO_TARGET not in ("local", "hosted"):
+    DEMO_TARGET = "local"
+HOSTED_KEYS = {"router": "conversation_router", "memory": "memory_store", "search": "agentic_search",
+               "guard": "access_guard", "minimizer": "data_minimizer"}  # config name -> name in addresses.json
+_hosted_json = None
+
+
+def hosted_addresses() -> dict:
+    """hosted/addresses.json from the repo (local machine only)."""
+    global _hosted_json
+    if _hosted_json is None:
+        import json
+        from pathlib import Path
+        p = Path(__file__).resolve().parent.parent / "hosted" / "addresses.json"
+        _hosted_json = json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}
+    return _hosted_json
+
+
+def runs_here(name: str) -> bool:
+    """Is this agent a process on this machine? (DEMO_TARGET=hosted: only the Router.)"""
+    return not HOSTED and (DEMO_TARGET == "local" or name == "router")
+
+
 def address(name: str) -> str:
     """Local: addresses come from the seeds, so every agent can find the others.
+    DEMO_TARGET=hosted: the 4 workers are the hosted agents (hosted/addresses.json); the Router stays seed-based.
     Hosted: addresses are read from memento_addresses.py (filled in after creating the hosted agents)."""
     if HOSTED:
         return _hosted.ADDRESSES.get(name, "")
+    if not runs_here(name):
+        a = hosted_addresses().get("agents", {}).get(HOSTED_KEYS[name], "")
+        if not a:
+            raise SystemExit(f"DEMO_TARGET=hosted but hosted/addresses.json has no address for {HOSTED_KEYS[name]}")
+        return a
     from uagents.crypto import Identity
     return Identity.from_seed(seed(name), 0).address
+
+
+def router_addresses() -> set:
+    """Routers Memory Store trusts (questions ride on their acks; only they may reset the memory).
+    Hosted: the hosted Router and the laptop's Router (local_router in hosted/addresses.json, for the demo page)."""
+    if HOSTED:
+        return {a for a in (_hosted.ADDRESSES.get("router"), getattr(_hosted, "LOCAL_ROUTER", "")) if a}
+    return {address("router")}
 
 
 # ---------- Optional LLM (OpenAI-compatible: ASI:One, OpenAI, etc.) ----------
@@ -109,6 +153,16 @@ def parse_llm(messages, max_tokens: int = 5):
 
 def vision_ready() -> bool:
     return bool(VISION_API_KEY and VISION_MODEL)
+
+
+# DEMO_TARGET=hosted: does the HOSTED Data Minimizer have a vision key (VISION_* added as Agentverse secrets)?
+# The laptop can't see the hosted agent's secrets, so you say so here. false = the page asks for a text description.
+HOSTED_VISION = os.getenv("HOSTED_VISION", "false").split("#")[0].strip().lower() == "true"
+
+
+def demo_vision() -> bool:
+    """Can the Data Minimizer the demo page talks to describe images?"""
+    return HOSTED_VISION if DEMO_TARGET == "hosted" else vision_ready()
 
 
 def llm(messages, model=None, max_tokens=300, api_key=None, base_url=None, temperature=0.2, json_mode=False,
@@ -173,8 +227,9 @@ def resolver():
     from uagents.resolver import GlobalResolver, Resolver
 
     class LocalFirstResolver(Resolver):
-        def __init__(self):
-            self.local = {address(n): f"http://127.0.0.1:{a['port']}/submit" for n, a in AGENTS.items()}
+        def __init__(self):  # only agents that run on this machine (DEMO_TARGET=hosted: just the Router)
+            self.local = {address(n): f"http://127.0.0.1:{a['port']}/submit" for n, a in AGENTS.items()
+                          if runs_here(n)}
             self.fallback = GlobalResolver()
 
         async def resolve(self, destination: str):

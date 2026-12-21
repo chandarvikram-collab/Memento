@@ -24,8 +24,8 @@ from core.search import second_person
 from shared import config
 from shared.chat import chat_protocol, make_reply
 from shared.models import (AccessCheck, AccessDecision, AddEvent, ClarifyRequest, ConfirmEvent, CorrectEvent,
-                           EventAck, MinimizeRequest, MinimizeResult, SearchAnswer, SearchQuery, Snapshot,
-                           SnapshotRequest)
+                           EventAck, MinimizeRequest, MinimizeResult, ResetDone, ResetMemory, SearchAnswer,
+                           SearchQuery, Snapshot, SnapshotRequest)
 from shared.runtime import job_get, job_new, job_pop, job_update, jobs_load, jobs_save, offthread, sget, sset
 
 # [local-only]
@@ -44,7 +44,7 @@ NOT_ANSWERS = {"question", "scene", "admin", "smalltalk"}  # these never count a
 
 # ---------- Demo web page (local REST bridge) ----------
 DEMO_USER = "demo-user"   # fixed id for the local web page (not a real agent address)
-DEMO_TIMEOUT = 25
+DEMO_TIMEOUT = 25 if config.DEMO_TARGET == "local" else 45  # hosted workers reply through the Router's mailbox
 
 
 def demo_get(ctx) -> dict:
@@ -662,12 +662,25 @@ async def rest_chat(ctx: Context, req: ChatIn) -> ChatOut:
         return res
 
 
+class ResetIn(Model):
+    memory: bool = False   # also clear the Memory Store (by message: used when it's the hosted one)
+
+
 class ResetOut(Model):
     ok: bool
+    cleared: int = 0
+    error: Optional[str] = None
 
 
-@agent.on_rest_post("/reset", ChatIn, ResetOut)
-async def rest_reset(ctx: Context, req: ChatIn) -> ResetOut:
+@agent.on_message(ResetDone)
+async def on_reset_done(ctx: Context, sender: str, msg: ResetDone):
+    job = job_pop(ctx, msg.request_id)
+    if job and job.get("reset"):
+        sset(ctx, "reset_done", {"rid": msg.request_id, "cleared": msg.cleared})
+
+
+@agent.on_rest_post("/reset", ResetIn, ResetOut)
+async def rest_reset(ctx: Context, req: ResetIn) -> ResetOut:
     for key, empty in (("clarify", {}), ("clarify_queue", {}), ("cache", {}), ("watch", WATCH_EMPTY)):
         v = sget(ctx, key, empty) or empty
         if isinstance(v, dict) and key in ("clarify", "clarify_queue"):
@@ -675,7 +688,18 @@ async def rest_reset(ctx: Context, req: ChatIn) -> ResetOut:
         else:
             v = empty
         sset(ctx, key, v)
-    return ResetOut(ok=True)
+    if not req.memory:
+        return ResetOut(ok=True)
+    rid = job_new(ctx, reset=True)
+    await ctx.send(MEMORY, ResetMemory(request_id=rid))
+    t0 = time.time()
+    while time.time() - t0 < DEMO_TIMEOUT:
+        done = sget(ctx, "reset_done", {}) or {}
+        if done.get("rid") == rid:
+            return ResetOut(ok=True, cleared=done.get("cleared", 0))
+        await asyncio.sleep(0.2)
+    job_pop(ctx, rid)
+    return ResetOut(ok=False, error="Memory Store didn't confirm the reset in time")
 
 
 if __name__ == "__main__":

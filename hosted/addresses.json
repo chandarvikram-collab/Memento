@@ -7,6 +7,8 @@
     "data_minimizer": "agent1qwnm44x5vet96xv566s098ggs3ldz3ztk0ckquvrnjqxy3arcx88jd2vws6",
     "conversation_router": "agent1qwfcj2nn7hrl803sspvljpxjsp78g0q8ngzfxnr2ap2wyymspr4hx5k3d3l"
   },
+  "local_router": "agent1qflna768j73vlkqmenva62n9297q5a2npwe345erjvqggx5zccwfzmhznwp",
+  "_local_router_help": "The laptop's Conversation Router (address from ROUTER_SEED; public, not a secret). The hosted Memory Store trusts it for the demo page (DEMO_TARGET=hosted).",
   "bought": {
     "scam": "agent1qdsh5a4f4s4t2ttfjymvnmpt6xk7p5e7s280c43sarw697k7h8xmcucrt0u",
     "summary": "agent1qtagadpgv47gv7cvawcfx32tws22q9z90a4crqjjv6c79atdynq8gz9jy6q",

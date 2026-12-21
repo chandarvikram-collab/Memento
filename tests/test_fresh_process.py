@@ -237,7 +237,60 @@ def test_fresh_process():
     return fresh_world, fresh
 
 
+def test_reset_only_from_router():
+    """ResetMemory clears the Memory Store only when one of our Routers sends it (demo page "Reset demo")."""
+    from shared.models import ResetMemory
+
+    def events(w):
+        return len(json.loads(w.storage["memory"].data.get("book") or "{}").get("events", []))
+
+    async def run():
+        for name in MODULES:
+            importlib.reload(importlib.import_module(MODULES[name]))
+        w = World(fresh=True)
+        await w.say("My sister is Aisha")
+        await w.say("I took my pill")
+        before = events(w)
+        assert before > 0
+        w.bus.append((USER, ADDR["memory"], ResetMemory(request_id="stranger")))  # not a Router: ignored
+        await w.pump()
+        assert events(w) == before, "a stranger must not be able to wipe the memory"
+        w.bus.append((ADDR["router"], ADDR["memory"], ResetMemory(request_id="ours")))
+        await w.pump()
+        assert events(w) == 0, "the Router's reset must clear the memory"
+    asyncio.run(run())
+
+
+def test_demo_target_hosted():
+    """DEMO_TARGET=hosted: the 4 workers are the hosted agents, the Router stays seed-based and is the only
+    agent the LOCAL_FAST resolver maps to 127.0.0.1."""
+    import subprocess
+    code = ("import json; from shared import config as c; r = c.resolver(); "
+            "print(json.dumps({'a': {n: c.address(n) for n in c.AGENTS}, 'local': sorted(r.local.values()), "
+            "'target': c.DEMO_TARGET, 'trusted': sorted(c.router_addresses())}))")
+    out = {}
+    for target in ("local", "hosted"):
+        env = dict(os.environ, DEMO_TARGET=target, LOCAL_FAST="true", MEMENTO_NO_DOTENV="1")
+        r = subprocess.run([sys.executable, "-c", code], cwd=ROOT, env=env, capture_output=True, text=True)
+        assert r.returncode == 0, r.stderr
+        out[target] = json.loads(r.stdout.strip().splitlines()[-1])
+    hosted = json.loads((ROOT / "hosted" / "addresses.json").read_text(encoding="utf-8"))["agents"]
+    loc, hos = out["local"], out["hosted"]
+    assert hos["target"] == "hosted" and loc["target"] == "local"
+    assert hos["a"]["router"] == loc["a"]["router"], "the Router keeps its seed address"
+    for n, key in (("memory", "memory_store"), ("search", "agentic_search"), ("guard", "access_guard"),
+                   ("minimizer", "data_minimizer")):
+        assert hos["a"][n] == hosted[key], n
+        assert loc["a"][n] != hosted[key], n
+    assert hos["local"] == ["http://127.0.0.1:8001/submit"], hos["local"]
+    assert len(loc["local"]) == 5
+    assert hos["trusted"] == [loc["a"]["router"]]
+
+
 if __name__ == "__main__":
+    test_reset_only_from_router()
+    test_demo_target_hosted()
+    print("PASS: reset only from our Router; DEMO_TARGET=hosted resolves the 4 hosted workers, Router stays local.")
     world, replies = test_fresh_process()
     for line, r in zip(SCRIPT, replies):
         print(f"USER: {line}\n  MEMENTO: {' | '.join(x.replace(chr(10), ' / ') for x in r)}")

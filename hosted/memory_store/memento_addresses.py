@@ -8,6 +8,9 @@ ADDRESSES = {
     "minimizer": "agent1qwnm44x5vet96xv566s098ggs3ldz3ztk0ckquvrnjqxy3arcx88jd2vws6"
 }
 
+# the laptop's Router (demo page, DEMO_TARGET=hosted): Memory Store trusts it like the hosted Router
+LOCAL_ROUTER = "agent1qflna768j73vlkqmenva62n9297q5a2npwe345erjvqggx5zccwfzmhznwp"
+
 BOUGHT = {
     "scam": "agent1qdsh5a4f4s4t2ttfjymvnmpt6xk7p5e7s280c43sarw697k7h8xmcucrt0u",
     "summary": "agent1qtagadpgv47gv7cvawcfx32tws22q9z90a4crqjjv6c79atdynq8gz9jy6q",

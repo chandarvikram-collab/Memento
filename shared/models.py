@@ -41,6 +41,16 @@ class SnapshotRequest(Model):
     request_id: str
 
 
+class ResetMemory(Model):
+    """Router -> Memory Store: clear the memory (demo page "Reset demo"). Only trusted Routers may send it."""
+    request_id: str
+
+
+class ResetDone(Model):
+    request_id: str
+    cleared: int                    # number of events removed
+
+
 class Snapshot(Model):
     request_id: str
     events: list
