@@ -28,19 +28,37 @@ Camera/scene → Data Minimizer → Router → Memory Store → (clarifying ques
 - `shared/models.py` — the message contract between agents. Change carefully: all agents depend on it.
 - `shared/config.py` — seeds from `.env`, ports, addresses (derived from seeds), optional LLM (OpenAI-compatible;
   everything works rule-based with no key). `SHOW_STEPS=true` shows search reasoning in replies.
-- Router keeps in-memory job state keyed by request_id (pending replies from other agents).
+- All agent state lives in `ctx.storage` (`shared/runtime.py`): jobs keyed by request_id, 10-minute expiry.
+  Required for hosting, because hosted agents reset module globals after every message.
+  `tests/test_fresh_process.py` checks this (module reload before every handler call).
+- `core/clock.py` — times are shown in `TIMEZONE` (default America/Los_Angeles; fixed `TIMEZONE_OFFSET` fallback),
+  because hosted agents run on UTC. Stored times stay Unix timestamps.
+- `tools/build_hosted.py` builds `hosted/<agent>/` (flat files for the Agentverse hosted editor). Lines between
+  `# [local-only]` markers are left out. No circular imports allowed. Never edit `hosted/` by hand.
 
 ## Agents (addresses are public; seeds are secret)
-| Agent | Port | Address | Marketplace price |
-|---|---|---|---|
-| conversation_router | 8001 | agent1qflna768j73vlkqmenva62n9297q5a2npwe345erjvqggx5zccwfzmhznwp | 10 |
-| memory_store | 8002 | agent1qf27njpy06ug2t204404a27wkdz4ltwdtht0qfqnar555axygwrz6a2pu8h | 25 |
-| agentic_search | 8003 | agent1qffgpa269s9z23xctl9hu5f8lxhrkv63agjpwv4tkq3wxs7cvpd5cflx2dq | 15 |
-| access_guard | 8004 | agent1qwk5r39whx7cyk4fnalzqclk5l42jphnaf0xer50fhuwmxw0pxskxa72whd | 10 |
-| data_minimizer | 8005 | agent1qg0gh2vj43xagsc2ay7eaelt26hmrs5dz3rmu2er9p9jyw2u0apekmw0y4g | 10 |
+Live = **Agentverse hosted agents** (free plan, always on, account jasimarshad@gmail.com). They passed the full demo
+in Agentverse chat. Addresses are in `hosted/addresses.json`:
+| Agent | Hosted address (live) | Marketplace price |
+|---|---|---|
+| conversation_router | agent1qwfcj2nn7hrl803sspvljpxjsp78g0q8ngzfxnr2ap2wyymspr4hx5k3d3l | 10 |
+| memory_store | agent1qfg200hj9u8sw75sx00w9324h746pnpx0vgzax6fee2gcvjm5kp978fzgf4 | 25 |
+| agentic_search | agent1qd7rth4wnsaw0dw2lz6fl54npk8qcwq2d6jydg03m3xpyjwtna28xvsvltj | 15 |
+| access_guard | agent1qgz0jynxcvq57w3dg0pm8qe7hr52hazcltqnzgfhvms6w9r2cll35gst34d | 10 |
+| data_minimizer | agent1qwnm44x5vet96xv566s098ggs3ldz3ztk0ckquvrnjqxy3arcx88jd2vws6 | 10 |
 
-All 5 are connected to Agentverse via **mailbox** (account jasimarshad@gmail.com), show Active + ASI Available,
-and have README/description/starter prompts filled in. Live test of the full chain passed in Agentverse chat.
+**Retired** mailbox addresses (the local agents, ports 8001–8005, derived from the `.env` seeds). Local runs still
+use them as a backup, but they're no longer the published agents:
+| Agent | Port | Retired mailbox address |
+|---|---|---|
+| conversation_router | 8001 | agent1qflna768j73vlkqmenva62n9297q5a2npwe345erjvqggx5zccwfzmhznwp |
+| memory_store | 8002 | agent1qf27njpy06ug2t204404a27wkdz4ltwdtht0qfqnar555axygwrz6a2pu8h |
+| agentic_search | 8003 | agent1qffgpa269s9z23xctl9hu5f8lxhrkv63agjpwv4tkq3wxs7cvpd5cflx2dq |
+| access_guard | 8004 | agent1qwk5r39whx7cyk4fnalzqclk5l42jphnaf0xer50fhuwmxw0pxskxa72whd |
+| data_minimizer | 8005 | agent1qg0gh2vj43xagsc2ay7eaelt26hmrs5dz3rmu2er9p9jyw2u0apekmw0y4g |
+
+To change hosted code: edit `agents/`, `core/` or `shared/`, run `python tools/build_hosted.py --check`, then load only
+the changed `hosted/<agent>/` files into Agentverse (stop the agent first). See `hosted/DEPLOY.md`.
 
 ## First thing in a new session on the laptop
 The laptop copy was set up by copying files, so its git history is behind GitHub. Sync it with:
@@ -90,4 +108,4 @@ caregiver: summary
 3. `INTEGRATE.md`: copy-paste uAgent client snippet for other teams + a `json:` mode where agents reply with
    structured JSON. Link it from the marketplace listings.
 4. Demo video (2–3 min) and submission before 6:00 PM.
-5. Optional, after the hackathon: deploy to Railway/Render with the same seeds as env vars (same addresses).
+5. ✅ Done Dec 20 2026: hosted on Agentverse (see `hosted/DEPLOY.md`). Railway/Render no longer needed.

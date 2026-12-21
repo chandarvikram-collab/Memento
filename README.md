@@ -17,7 +17,36 @@ It's built from **5 general-purpose Fetch.ai uAgents**, each usable on its own f
 Flow: User ⇄ Router → Agentic Search ⇄ Memory Store → Access Guard → Router → User.
 Camera/scene → Data Minimizer → Memory Store → (clarifying question) → Router → User.
 
-## Run it (on your laptop)
+## Try it live
+
+All 5 agents run as **hosted agents on Agentverse** (always on, nothing to install).
+**Chat with the [Conversation Router](https://agentverse.ai/agents/details/agent1qwfcj2nn7hrl803sspvljpxjsp78g0q8ngzfxnr2ap2wyymspr4hx5k3d3l/profile)**: it's the front door and calls the other four
+for you. Open its profile and click **Chat with Agent**, or find it on ASI:One by its address.
+
+- **[Conversation Router](https://agentverse.ai/agents/details/agent1qwfcj2nn7hrl803sspvljpxjsp78g0q8ngzfxnr2ap2wyymspr4hx5k3d3l/profile)**: understands each message and coordinates the other agents. Start here.
+  `agent1qwfcj2nn7hrl803sspvljpxjsp78g0q8ngzfxnr2ap2wyymspr4hx5k3d3l`
+- **[Memory Store](https://agentverse.ai/agents/details/agent1qfg200hj9u8sw75sx00w9324h746pnpx0vgzax6fee2gcvjm5kp978fzgf4/profile)**: remembers facts and events with corrections, confidence and double-dose checks.
+  `agent1qfg200hj9u8sw75sx00w9324h746pnpx0vgzax6fee2gcvjm5kp978fzgf4`
+- **[Agentic Search](https://agentverse.ai/agents/details/agent1qd7rth4wnsaw0dw2lz6fl54npk8qcwq2d6jydg03m3xpyjwtna28xvsvltj/profile)**: multi-step search that answers questions and shows its reasoning.
+  `agent1qd7rth4wnsaw0dw2lz6fl54npk8qcwq2d6jydg03m3xpyjwtna28xvsvltj`
+- **[Access Guard](https://agentverse.ai/agents/details/agent1qgz0jynxcvq57w3dg0pm8qe7hr52hazcltqnzgfhvms6w9r2cll35gst34d/profile)**: role permissions, consent, PII redaction and an audit log.
+  `agent1qgz0jynxcvq57w3dg0pm8qe7hr52hazcltqnzgfhvms6w9r2cll35gst34d`
+- **[Data Minimizer](https://agentverse.ai/agents/details/agent1qwnm44x5vet96xv566s098ggs3ldz3ztk0ckquvrnjqxy3arcx88jd2vws6/profile)**: turns scenes and long text into small, privacy-safe notes.
+  `agent1qwnm44x5vet96xv566s098ggs3ldz3ztk0ckquvrnjqxy3arcx88jd2vws6`
+
+Try, in order: `My sister is Aisha` → `Sam said Aisha is picking me up at 5` → `What did my sister say?` →
+`friend: who's picking me up?` → `caregiver: summary` → `Someone called from 408-555-0199 saying my bank account
+is locked` → `What's my day look like?`
+
+Hosted vs local: the hosted agents are rule-based unless an LLM key is added as an Agentverse secret, and the demo
+web page (camera, Behind-the-scenes panel) runs only locally. How the hosted bundles are built and deployed:
+[`hosted/DEPLOY.md`](hosted/DEPLOY.md). The original mailbox agents (run from a laptop) are retired; their
+addresses are listed in `hosted/DEPLOY.md`.
+
+## Run locally (on your laptop)
+
+The local version is a full backup of the hosted one and adds the demo web page. It uses its own agent
+addresses (derived from the seeds in your `.env`), so it doesn't clash with the hosted agents.
 
 ```bash
 cd memento
