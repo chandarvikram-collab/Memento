@@ -1,14 +1,26 @@
-"""Shared settings: agent seeds, ports, addresses and the optional LLM client."""
+"""Shared settings: agent seeds, ports, addresses and the optional LLM client.
+
+Two modes:
+- local (start_agents.bat): addresses come from the seeds in .env.
+- Agentverse hosted: the bundle built by tools/build_hosted.py contains memento_addresses.py; addresses are read
+  from it (hosted agents get their address from Agentverse, there are no seeds), and keys come from the agent's
+  secrets / environment variables (Agent Settings)."""
 import os
-from pathlib import Path
 
 try:
-    from dotenv import load_dotenv
-    load_dotenv(Path(__file__).resolve().parent.parent / ".env")
+    import memento_addresses as _hosted  # only exists inside an Agentverse hosted bundle
+    HOSTED = True
 except ImportError:
-    pass
+    _hosted = None
+    HOSTED = False
 
-from uagents.crypto import Identity
+if not HOSTED and os.getenv("MEMENTO_NO_DOTENV") != "1":  # tests set MEMENTO_NO_DOTENV=1 to ignore .env
+    try:
+        from pathlib import Path
+        from dotenv import load_dotenv
+        load_dotenv(Path(__file__).resolve().parent.parent / ".env")
+    except ImportError:
+        pass
 
 AGENTS = {
     "router":    {"port": 8001, "seed_env": "ROUTER_SEED"},
@@ -31,7 +43,11 @@ def port(name: str) -> int:
 
 
 def address(name: str) -> str:
-    """Agent addresses come from their seeds, so every agent can find the others."""
+    """Local: addresses come from the seeds, so every agent can find the others.
+    Hosted: addresses are read from memento_addresses.py (filled in after creating the hosted agents)."""
+    if HOSTED:
+        return _hosted.ADDRESSES.get(name, "")
+    from uagents.crypto import Identity
     return Identity.from_seed(seed(name), 0).address
 
 
@@ -129,10 +145,19 @@ BOUGHT = {
 }
 for _b in BOUGHT.values():
     _b["address"] = os.getenv(_b["env"], "").split("#")[0].strip()
+for _k, _b in BOUGHT.items():
+    if HOSTED and not _b["address"]:
+        _b["address"] = (getattr(_hosted, "BOUGHT", {}) or {}).get(_k, "")
 EXTERNAL_TIMEOUT = float(os.getenv("EXTERNAL_TIMEOUT", "15"))
 
 # Show Agentic Search's reasoning steps in replies (great for the demo video)
 SHOW_STEPS = os.getenv("SHOW_STEPS", "true").lower() == "true"
+
+# Time zone for showing times and deciding what "today" is: TIMEZONE (default America/Los_Angeles), or the
+# fixed TIMEZONE_OFFSET (hours, default -8) if zoneinfo isn't available. Stored times stay Unix timestamps.
+from core.clock import TZ_LABEL as TIMEZONE_IN_USE  # noqa: E402
+if HOSTED:
+    print(f"[config] time zone: {TIMEZONE_IN_USE}")  # shows in the Agentverse logs
 
 
 # ---------- Local fast path ----------

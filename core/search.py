@@ -346,7 +346,7 @@ def answer(book: MemoryBook, question: str, llm=None, ask=None) -> dict:
             continue
         parts.append(_phrase(best))
         confs.append(best["confidence"])
-        if best["type"] in HIGH_STAKES and any(e["confidence"] == "low" and e["time"] > best["time"]
+        if best["type"] in HIGH_STAKES and any(e["confidence"] == "low" and e is not best and e["time"] >= best["time"]
                                                and e["type"] == best["type"] for _, e in r["hits"]):
             parts.append("A second one was also logged after that, so please check with your caregiver.")
             steps.append("Found a later low-confidence duplicate → flagging it")

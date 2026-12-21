@@ -4,7 +4,9 @@ import os
 import re
 import time
 import uuid
-from datetime import datetime
+from core.clock import hhmm as _local_hhmm
+
+from core.vocab import _CANON, ITEM_SYNONYMS, RELATIONS, canon_item, item_label  # noqa: F401 (re-exported)
 
 SHORT_TERM_TTL = 24 * 3600
 PILL_WINDOW = 4 * 3600
@@ -23,27 +25,9 @@ CONF_RANK = {"low": 0, "medium": 1, "high": 2}
 DEFAULT_WATCH = ["id", "wallet", "keys", "phone", "pills", "glasses"]
 
 # One canonical name per item, so "license", "driver's license" and "ID card" are the same thing.
-ITEM_SYNONYMS = {
-    "id": ["id", "id card", "license", "licence", "driver's license", "drivers license", "driver license",
-           "driving licence", "driving license", "card", "identity card", "badge"],
-    "wallet": ["wallet", "purse", "billfold"],
-    "keys": ["keys", "key", "car keys", "house keys", "keychain"],
-    "phone": ["phone", "cell phone", "cellphone", "mobile", "iphone", "smartphone"],
-    "pills": ["pills", "pill", "pill bottle", "medicine", "meds", "medication", "pillbox"],
-    "glasses": ["glasses", "reading glasses", "spectacles", "sunglasses"],
-}
-_CANON = {syn: canon for canon, syns in ITEM_SYNONYMS.items() for syn in syns}
 # portable things another item can be inside of (pockets, tables and drawers are locations, not containers)
 CONTAINERS = {"wallet": "wallet", "purse": "wallet", "bag": "bag", "handbag": "bag", "backpack": "backpack",
               "glasses case": "glasses case", "pill box": "pillbox", "pillbox": "pillbox"}
-
-
-def canon_item(name: str | None) -> str | None:
-    """'my Driver's License' -> 'id'. Unknown names are returned cleaned (so 'umbrella' still works)."""
-    if not name:
-        return None
-    n = re.sub(r"^(my|the|a|your)\s+", "", name.strip().lower().strip(" .?!")).replace("’", "'")
-    return _CANON.get(n) or _CANON.get(n.rstrip("s")) or n
 
 
 def be(name: str) -> str:
@@ -58,10 +42,6 @@ def was(name: str) -> str:
 def is_plural(name: str) -> bool:
     n = (name or "").lower().strip()
     return n in ("keys", "pills", "glasses", "meds", "sunglasses", "spectacles") or (n.endswith("s") and not n.endswith("ss") and n not in ("id", "glass"))
-
-
-def item_label(key: str) -> str:
-    return "ID" if key == "id" else key
 
 
 def container_of(location: str | None) -> str | None:
@@ -81,16 +61,12 @@ TYPE_WORDS = {
     "object": ["put", "placed", "left", "pocket", "drawer", "counter", "bag"],
 }
 
-RELATIONS = ["sister", "brother", "mom", "mother", "dad", "father", "wife", "husband",
-             "son", "daughter", "friend", "caregiver", "doctor", "nurse", "neighbor", "partner"]
-
-
 def now() -> float:
     return time.time()
 
 
 def hhmm(ts: float) -> str:
-    return datetime.fromtimestamp(ts).strftime("%I:%M %p").lstrip("0")
+    return _local_hhmm(ts)  # in the user's time zone (TIMEZONE), not the server's
 
 
 def words(text: str) -> set:

@@ -1,5 +1,7 @@
 """Memory Store agent: trustworthy memory with corrections, confidence and uncertainty resolution."""
+# [local-only]
 import sys, pathlib; sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+# [/local-only]
 
 import asyncio
 
@@ -11,9 +13,12 @@ from shared import config
 from shared.chat import chat_protocol
 from shared.models import (AddEvent, ClarifyRequest, ConfirmEvent, CorrectEvent, EventAck,
                            Snapshot, SnapshotRequest)
+from shared.runtime import offthread, sget, sset
 
+# [local-only]
 agent = Agent(name="memory_store", seed=config.seed("memory"), port=config.port("memory"), mailbox=True,
               resolve=config.resolver())
+# [/local-only]
 
 
 ROUTER = config.address("router")
@@ -21,13 +26,13 @@ book_lock = asyncio.Lock()  # load -> change -> save one message at a time (LLM 
 
 
 def load(ctx: Context) -> MemoryBook:
-    book = MemoryBook(ctx.storage.get("book"))
+    book = MemoryBook(sget(ctx, "book"))
     book.ask = config.parse_json  # LLM parsing of answers / item moves (None-safe: falls back to rules)
     return book
 
 
 def save(ctx: Context, book: MemoryBook):
-    ctx.storage.set("book", book.to_dict())
+    sset(ctx, "book", book.to_dict())
 
 
 @agent.on_message(AddEvent)
@@ -47,7 +52,7 @@ async def add_event(ctx: Context, sender: str, msg: AddEvent):
         return
     async with book_lock:
         book = load(ctx)
-        reply = await asyncio.to_thread(book.log, msg.text, msg.source, msg.confidence, msg.who, msg.event_type)
+        reply = await offthread(book.log, msg.text, msg.source, msg.confidence, msg.who, msg.event_type)
         save(ctx, book)
     await ctx.send(sender, EventAck(request_id=msg.request_id, message=reply))
 
@@ -70,7 +75,7 @@ async def correct_event(ctx: Context, sender: str, msg: CorrectEvent):
 async def confirm_event(ctx: Context, sender: str, msg: ConfirmEvent):
     async with book_lock:
         book = load(ctx)
-        reply = await asyncio.to_thread(book.confirm, msg.item, msg.answer)
+        reply = await offthread(book.confirm, msg.item, msg.answer)
         save(ctx, book)
     await ctx.send(sender, EventAck(request_id=msg.request_id, message=reply))
 
@@ -100,6 +105,7 @@ async def on_chat(ctx: Context, sender: str, text: str):
 agent.include(chat_protocol(on_chat), publish_manifest=True)
 
 
+# [local-only]
 # Local-only reset for the demo page ("Start fresh"). uAgents REST endpoints only accept loopback clients
 # by default, so nobody on ASI:One or Agentverse can wipe the memory.
 class ResetIn(Model):
@@ -120,6 +126,8 @@ async def reset(ctx: Context, req: ResetIn) -> ResetOut:
     ctx.logger.info(f"[memory] reset by local demo page ({n} events cleared)")
     return ResetOut(ok=True, cleared=n)
 
+
 if __name__ == "__main__":
     print("Memory Store address:", agent.address)
     agent.run()
+# [/local-only]

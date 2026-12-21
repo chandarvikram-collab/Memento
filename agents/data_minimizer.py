@@ -1,7 +1,8 @@
 """Data Minimizer agent: turns raw input (images, audio transcripts, long text) into the smallest
 useful, privacy-safe text, and discards the raw data."""
+# [local-only]
 import sys, pathlib; sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
-import asyncio
+# [/local-only]
 import json
 import re
 
@@ -11,9 +12,12 @@ from core.minimizer import minimize
 from shared import config
 from shared.chat import chat_protocol
 from shared.models import MinimizeRequest, MinimizeResult
+from shared.runtime import offthread
 
+# [local-only]
 agent = Agent(name="data_minimizer", seed=config.seed("minimizer"), port=config.port("minimizer"), mailbox=True,
               resolve=config.resolver())
+# [/local-only]
 LLM = config.llm if config.LLM_API_KEY else None
 
 
@@ -45,7 +49,7 @@ def vision(image_url: str):
 @agent.on_message(MinimizeRequest)
 async def on_minimize(ctx: Context, sender: str, msg: MinimizeRequest):
     # the vision call is slow and blocking: run it off the event loop so the agent stays responsive
-    r = await asyncio.to_thread(minimize, msg.text, msg.image_url, msg.detail, LLM, vision)
+    r = await offthread(minimize, msg.text, msg.image_url, msg.detail, LLM, vision)
     ctx.logger.info(f"[minimizer] {r['report']}")
     await ctx.send(sender, MinimizeResult(request_id=msg.request_id, **r))
 
@@ -62,6 +66,8 @@ async def on_chat(ctx: Context, sender: str, text: str):
 
 agent.include(chat_protocol(on_chat), publish_manifest=True)
 
+# [local-only]
 if __name__ == "__main__":
     print("Data Minimizer address:", agent.address)
     agent.run()
+# [/local-only]

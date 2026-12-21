@@ -2,6 +2,8 @@
 import re
 import time
 
+from core.clock import hm24
+
 DEFAULT_POLICY = {
     "user":      ["all"],
     "guardian":  ["all"],
@@ -77,6 +79,6 @@ class Guard:
     def audit_text(self, n=10) -> str:
         if not self.audit:
             return "Audit log is empty."
-        rows = [f"- {time.strftime('%H:%M', time.localtime(a['time']))} {a['requester']} asked for "
+        rows = [f"- {hm24(a['time'])} {a['requester']} asked for "
                 f"{a['data_type']}: {'allowed' if a['allowed'] else 'denied'}" for a in self.audit[-n:]]
         return "Recent access:\n" + "\n".join(rows)

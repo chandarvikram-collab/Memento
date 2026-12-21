@@ -3,7 +3,7 @@ Raw input is never stored; only the small structured result leaves this module."
 import base64
 import json
 import re
-from datetime import datetime
+from core.clock import hm24
 
 from core.guard import redact
 
@@ -151,7 +151,7 @@ def minimize(text: str | None = None, image_url: str | None = None, detail: str 
     summary = summary[:240]
 
     structured = {"place": place, "people": people, "objects": vj["objects"] if vj else objects,
-                  "time": datetime.now().strftime("%H:%M")}
+                  "time": hm24()}
     if vj:
         structured["watch_items"] = vj["watch_items"]
     if detail == "detailed":

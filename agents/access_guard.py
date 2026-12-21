@@ -1,5 +1,7 @@
 """Access Guard agent: permissions, consent, redaction and audit log for sensitive data."""
+# [local-only]
 import sys, pathlib; sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+# [/local-only]
 import re
 
 from uagents import Agent, Context
@@ -8,17 +10,20 @@ from core.guard import Guard, redact
 from shared import config
 from shared.chat import chat_protocol
 from shared.models import AccessCheck, AccessDecision
+from shared.runtime import sget, sset
 
+# [local-only]
 agent = Agent(name="access_guard", seed=config.seed("guard"), port=config.port("guard"), mailbox=True,
               resolve=config.resolver())
+# [/local-only]
 
 
 def load(ctx):
-    return Guard(ctx.storage.get("guard"))
+    return Guard(sget(ctx, "guard"))
 
 
 def save(ctx, g):
-    ctx.storage.set("guard", g.to_dict())
+    sset(ctx, "guard", g.to_dict())
 
 
 @agent.on_message(AccessCheck)
@@ -59,6 +64,8 @@ async def on_chat(ctx: Context, sender: str, text: str):
 
 agent.include(chat_protocol(on_chat), publish_manifest=True)
 
+# [local-only]
 if __name__ == "__main__":
     print("Access Guard address:", agent.address)
     agent.run()
+# [/local-only]

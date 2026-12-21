@@ -1,0 +1,15 @@
+{
+  "_help": "Fill in the 5 addresses Agentverse shows for your hosted agents, then run: python tools/build_hosted.py",
+  "agents": {
+    "memory_store": "agent1qfg200hj9u8sw75sx00w9324h746pnpx0vgzax6fee2gcvjm5kp978fzgf4",
+    "agentic_search": "agent1qd7rth4wnsaw0dw2lz6fl54npk8qcwq2d6jydg03m3xpyjwtna28xvsvltj",
+    "access_guard": "agent1qgz0jynxcvq57w3dg0pm8qe7hr52hazcltqnzgfhvms6w9r2cll35gst34d",
+    "data_minimizer": "agent1qwnm44x5vet96xv566s098ggs3ldz3ztk0ckquvrnjqxy3arcx88jd2vws6",
+    "conversation_router": "agent1qwfcj2nn7hrl803sspvljpxjsp78g0q8ngzfxnr2ap2wyymspr4hx5k3d3l"
+  },
+  "bought": {
+    "scam": "agent1qdsh5a4f4s4t2ttfjymvnmpt6xk7p5e7s280c43sarw697k7h8xmcucrt0u",
+    "summary": "agent1qtagadpgv47gv7cvawcfx32tws22q9z90a4crqjjv6c79atdynq8gz9jy6q",
+    "timeline": "agent1qtkxa4tacsyxeg0mr9esarwrkxr7hkytafsegfn2cy4rk7gh3yavz4za0qa"
+  }
+}

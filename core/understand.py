@@ -5,7 +5,7 @@ short timeout) and falls back to rule-based parsing when there is no key, the ca
 not usable. Pure functions: no agent code, testable offline (ask=None)."""
 import re
 
-from core.memory import ITEM_SYNONYMS, RELATIONS, canon_item, item_label
+from core.vocab import ITEM_SYNONYMS, RELATIONS, canon_item, item_label
 
 ITEMS = list(ITEM_SYNONYMS)  # canonical: id, wallet, keys, phone, pills, glasses
 _SYN_RE = "|".join(sorted({re.escape(s) for syns in ITEM_SYNONYMS.values() for s in syns} | {"cards"},
